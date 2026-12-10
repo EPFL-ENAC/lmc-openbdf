@@ -125,6 +125,7 @@ class ConstructionType(OpenBDFEnum):
         "major_renovation",
         "Major Renovation (with addition)",
     )
+    EXISTING_BUILDING = ("existing_building", "Existing Building")
     UNKNOWN = ("unknown", "Unknown")
     reference = enum_attribute(Reference.EN15978_2026)
 
