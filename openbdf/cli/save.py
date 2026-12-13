@@ -949,7 +949,8 @@ def make_translator_openbdfenum(writer: pd.ExcelWriter, sheet_name: str, enum: t
 
         d = info_sheet.cell(row=cell_row, column=4, value=str(description) if description else "")
 
-        pc = info_sheet.cell(row=cell_row, column=5, value=str(parent_category[0]) if parent_category else "")
+        parent_code = getattr(parent_category, "value", parent_category[0]) if parent_category else ""
+        pc = info_sheet.cell(row=cell_row, column=5, value=str(parent_code))
 
     info_sheet.column_dimensions["A"].width = 30
     info_sheet.column_dimensions["B"].width = 30

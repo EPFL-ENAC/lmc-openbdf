@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from openbdf.lib.converters.lca_results import STAGES, lca_results_wide_to_tall
+from openbdf.lib.converters.lca_results import STAGES, derive_lca_stage_chain, lca_results_wide_to_tall
 from openbdf.model.enums.buildings import AboveBelowGround
 from openbdf.model.enums.lca import LCAStageOrModuleOrSubModule
 from openbdf.model.tables import (
@@ -137,6 +137,25 @@ def test_copies_identifiers_without_attaching_relationships(record_id: int | Non
     assert bom.lca_results_tall_full_records == []
     assert wide.model_dump() == wide_before
     assert bom.model_dump() == bom_before
+
+
+def test_every_parent_category_is_a_member_of_the_same_enum():
+    for member in LCAStageOrModuleOrSubModule:
+        parent = member.parent_category
+        assert parent is None or isinstance(parent, LCAStageOrModuleOrSubModule)
+
+
+def test_stage_module_submodule_chain_from_parent_categories():
+    assert derive_lca_stage_chain(LCAStageOrModuleOrSubModule.A5_1) == (
+        LCAStageOrModuleOrSubModule.A4_A5,
+        LCAStageOrModuleOrSubModule.A5,
+        LCAStageOrModuleOrSubModule.A5_1,
+    )
+    assert derive_lca_stage_chain(LCAStageOrModuleOrSubModule.A1_A3) == (
+        LCAStageOrModuleOrSubModule.A1_A3,
+        None,
+        None,
+    )
 
 
 def test_rejects_mismatched_material_ids():

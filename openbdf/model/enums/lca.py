@@ -181,97 +181,68 @@ class LifeCycleModule_ISO14040_44(OpenBDFEnum):
 
 
 class LCAStageOrModuleOrSubModule(OpenBDFEnum):
-    # Members follow the TypeDefinitions sheet order, which interleaves modules and their stage ranges,
-    # so parent categories are linked after the class body.
     reference = enum_attribute(Reference.EN15978_2026_EN15804_A2_5_2_EU2026_52_ANNEX_III)
-    A1 = ("A1", f"A1 {LifeCycleModule_ISO14040_44.A1.display_name}")
     A1_A3 = ("A1-A3", f"A1-A3 {LifeCycleStage_ISO14040_44.A1_A3.display_name}")
-    A2 = ("A2", f"A2 {LifeCycleModule_ISO14040_44.A2.display_name}")
-    A3 = ("A3", f"A3 {LifeCycleModule_ISO14040_44.A3.display_name}")
-    A4 = ("A4", f"A4 {LifeCycleModule_ISO14040_44.A4.display_name}")
+    A1 = ("A1", f"A1 {LifeCycleModule_ISO14040_44.A1.display_name}", None, A1_A3)
+    A2 = ("A2", f"A2 {LifeCycleModule_ISO14040_44.A2.display_name}", None, A1_A3)
+    A3 = ("A3", f"A3 {LifeCycleModule_ISO14040_44.A3.display_name}", None, A1_A3)
     A4_A5 = ("A4-A5", f"A4-A5 {LifeCycleStage_ISO14040_44.A4_A5.display_name}")
-    A5 = ("A5", f"A5 {LifeCycleModule_ISO14040_44.A5.display_name}")
-    A5_1 = ("A5.1", "A5.1 Pre-construction demolition")
-    A5_2 = ("A5.2", "A5.2 Construction activities")
-    A5_3 = ("A5.3", "A5.3 Waste and waste management")
-    A5_4 = ("A5.4", "A5.4 Worker transport")
-    B1 = ("B1", f"B1 {LifeCycleModule_ISO14040_44.B1.display_name}")
-    B1_1 = ("B1.1", "B1.1 Emissions from materials and carbonation")
-    B1_2 = ("B1.2", "B1.2 Fugitive emissions of refrigerants")
+    A4 = ("A4", f"A4 {LifeCycleModule_ISO14040_44.A4.display_name}", None, A4_A5)
+    A5 = ("A5", f"A5 {LifeCycleModule_ISO14040_44.A5.display_name}", None, A4_A5)
+    A5_1 = ("A5.1", "A5.1 Pre-construction demolition", None, A5)
+    A5_2 = ("A5.2", "A5.2 Construction activities", None, A5)
+    A5_3 = ("A5.3", "A5.3 Waste and waste management", None, A5)
+    A5_4 = ("A5.4", "A5.4 Worker transport", None, A5)
     B1_B7 = ("B1-B7", f"B1-B7 {LifeCycleStage_ISO14040_44.B1_B7.display_name}")
-    B2 = ("B2", f"B2 {LifeCycleModule_ISO14040_44.B2.display_name}")
-    B3 = ("B3", f"B3 {LifeCycleModule_ISO14040_44.B3.display_name}")
-    B4 = ("B4", f"B4 {LifeCycleModule_ISO14040_44.B4.display_name}")
-    B5 = ("B5", f"B5 {LifeCycleModule_ISO14040_44.B5.display_name}")
-    B6 = ("B6", f"B6 {LifeCycleModule_ISO14040_44.B6.display_name}")
-    B6_1 = ("B6.1", "B6.1 Regulated building-integrated systems (services)")
-    B6_2 = ("B6.2", "B6.2 Non-regulated building-integrated systems (services)")
-    B6_3 = ("B6.3", "B6.3 Other energy use related to building user activities")
-    B7 = ("B7", f"B7 {LifeCycleModule_ISO14040_44.B7.display_name}")
+    B1 = ("B1", f"B1 {LifeCycleModule_ISO14040_44.B1.display_name}", None, B1_B7)
+    B1_1 = ("B1.1", "B1.1 Emissions from materials and carbonation", None, B1)
+    B1_2 = ("B1.2", "B1.2 Fugitive emissions of refrigerants", None, B1)
+    B2 = ("B2", f"B2 {LifeCycleModule_ISO14040_44.B2.display_name}", None, B1_B7)
+    B3 = ("B3", f"B3 {LifeCycleModule_ISO14040_44.B3.display_name}", None, B1_B7)
+    B4 = ("B4", f"B4 {LifeCycleModule_ISO14040_44.B4.display_name}", None, B1_B7)
+    B5 = ("B5", f"B5 {LifeCycleModule_ISO14040_44.B5.display_name}", None, B1_B7)
+    B6 = ("B6", f"B6 {LifeCycleModule_ISO14040_44.B6.display_name}", None, B1_B7)
+    B6_1 = ("B6.1", "B6.1 Regulated building-integrated systems (services)", None, B6)
+    B6_2 = ("B6.2", "B6.2 Non-regulated building-integrated systems (services)", None, B6)
+    B6_3 = ("B6.3", "B6.3 Other energy use related to building user activities", None, B6)
+    B7 = ("B7", f"B7 {LifeCycleModule_ISO14040_44.B7.display_name}", None, B1_B7)
     B7_1 = (
         "B7.1",
         "B7.1 Essential building-integrated systems (toilets, showers, bathrooms, heating, cooling, ventilation, humidification, and irrigation)",
+        None,
+        B7,
     )
-    B7_2 = ("B7.2", "B7.2 Other building-integrated systems (swimming pools, saunas etc.)")
-    B7_3 = ("B7.3", "B7.3 Non-building-integrated systems (for example, dishwashers, washing machines, etc.)")
-    B7_4 = ("B7.4", "B7.4")
-    B8 = ("B8", "B8 Building-integrated users' activities, not covered by B1-B7")
-    B8_1 = ("B8.1", "B8.1 Transport of persons to and from the building")
-    B8_2 = ("B8.2", "B8.2 Charging of electric vehicles within the building site")
+    B7_2 = ("B7.2", "B7.2 Other building-integrated systems (swimming pools, saunas etc.)", None, B7)
+    B7_3 = (
+        "B7.3",
+        "B7.3 Non-building-integrated systems (for example, dishwashers, washing machines, etc.)",
+        None,
+        B7,
+    )
+    B7_4 = ("B7.4", "B7.4", None, B7)
+    B8 = ("B8", "B8 Building-integrated users' activities, not covered by B1-B7", None, B1_B7)
+    B8_1 = ("B8.1", "B8.1 Transport of persons to and from the building", None, B8)
+    B8_2 = ("B8.2", "B8.2 Charging of electric vehicles within the building site", None, B8)
     B8_3 = (
         "B8.3",
         "B8.3 Others, such as use of “consumables” like paper for offices, or furniture and equipment not fixed to the building",
+        None,
+        B8,
     )
-    C1 = ("C1", f"C1 {LifeCycleModule_ISO14040_44.C1.display_name}")
     C1_C4 = ("C1-C4", f"C1-C4 {LifeCycleStage_ISO14040_44.C1_C4.display_name}")
-    C2 = ("C2", f"C2 {LifeCycleModule_ISO14040_44.C2.display_name}")
-    C3 = ("C3", f"C3 {LifeCycleModule_ISO14040_44.C3.display_name}")
-    C4 = ("C4", f"C4 {LifeCycleModule_ISO14040_44.C4.display_name}")
-    D1 = ("D1", f"D1 {LifeCycleModule_ISO14040_44.D1.display_name}")
-    D2 = ("D2", f"D2 {LifeCycleModule_ISO14040_44.D2.display_name}")
-    D = ("D", f"D {LifeCycleStage_ISO14040_44.D.display_name}")
+    C1 = ("C1", f"C1 {LifeCycleModule_ISO14040_44.C1.display_name}", None, C1_C4)
+    C2 = ("C2", f"C2 {LifeCycleModule_ISO14040_44.C2.display_name}", None, C1_C4)
+    C3 = ("C3", f"C3 {LifeCycleModule_ISO14040_44.C3.display_name}", None, C1_C4)
+    C4 = ("C4", f"C4 {LifeCycleModule_ISO14040_44.C4.display_name}", None, C1_C4)
     D_D2 = ("D-D2", "D-D2 Beyond the system boundary")
+    D = ("D", f"D {LifeCycleStage_ISO14040_44.D.display_name}", None, D_D2)
+    D1 = ("D1", f"D1 {LifeCycleModule_ISO14040_44.D1.display_name}", None, D_D2)
+    D2 = ("D2", f"D2 {LifeCycleModule_ISO14040_44.D2.display_name}", None, D_D2)
 
 
-for _child, _parent in (
-    ("A1", "A1_A3"),
-    ("A2", "A1_A3"),
-    ("A3", "A1_A3"),
-    ("A4", "A4_A5"),
-    ("A5", "A4_A5"),
-    ("A5_1", "A5"),
-    ("A5_2", "A5"),
-    ("A5_3", "A5"),
-    ("A5_4", "A5"),
-    ("B1", "B1_B7"),
-    ("B1_1", "B1"),
-    ("B1_2", "B1"),
-    ("B2", "B1_B7"),
-    ("B3", "B1_B7"),
-    ("B4", "B1_B7"),
-    ("B5", "B1_B7"),
-    ("B6", "B1_B7"),
-    ("B6_1", "B6"),
-    ("B6_2", "B6"),
-    ("B6_3", "B6"),
-    ("B7", "B1_B7"),
-    ("B7_1", "B7"),
-    ("B7_2", "B7"),
-    ("B7_3", "B7"),
-    ("B7_4", "B7"),
-    ("B8", "B1_B7"),
-    ("B8_1", "B8"),
-    ("B8_2", "B8"),
-    ("B8_3", "B8"),
-    ("C1", "C1_C4"),
-    ("C2", "C1_C4"),
-    ("C3", "C1_C4"),
-    ("C4", "C1_C4"),
-    ("D", "D_D2"),
-    ("D1", "D_D2"),
-    ("D2", "D_D2"),
-):
-    getattr(LCAStageOrModuleOrSubModule, _child).parent_category = getattr(LCAStageOrModuleOrSubModule, _parent)
+for _member in LCAStageOrModuleOrSubModule:
+    if isinstance(_member.parent_category, tuple):
+        _member.parent_category = LCAStageOrModuleOrSubModule._value2member_map_[_member.parent_category[0]]
 
 
 class LCADatabase(OpenBDFEnum):

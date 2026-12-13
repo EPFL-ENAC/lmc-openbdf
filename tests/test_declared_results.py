@@ -19,7 +19,7 @@ from openbdf.lib.validation import (
 )
 from openbdf.lib.validation.declared_results import TALL_SHEET, WIDE_SHEET, wide_blocks
 from openbdf.main import app
-from openbdf.model.enums.lca import LCIAMethodology
+from openbdf.model.enums.lca import LCAStageOrModuleOrSubModule, LCIAMethodology
 from openbdf.model.lca_results import GWP_TOTAL_STAGES, INDICATORS
 from openbdf.model.lca_results_full_tall import LCAResultsTallBase
 from openbdf.model.lca_results_full_wide import LCAResultsWideFullBase
@@ -29,7 +29,7 @@ runner = CliRunner()
 TRACI = LCIAMethodology.US_EPA_TRACI_2_1
 EN_15804_A2 = LCIAMethodology.EN_15804_2012_A2_2019
 
-_STAGE_BY_SUFFIX = {suffix: stage.value for stage, suffix in GWP_TOTAL_STAGES}
+_STAGE_BY_SUFFIX = {suffix: stage for stage, suffix in GWP_TOTAL_STAGES}
 
 
 def aligned_suffixes(code: str, methodology: LCIAMethodology) -> list[str]:
@@ -40,7 +40,7 @@ def wide_record(material_id: str, **values: Any) -> LCAResultsWideFullBase:
     return LCAResultsWideFullBase(material_id=material_id, **values)
 
 
-def tall_record(material_id: str, stage: str, **values: Any) -> LCAResultsTallBase:
+def tall_record(material_id: str, stage: LCAStageOrModuleOrSubModule, **values: Any) -> LCAResultsTallBase:
     return LCAResultsTallBase(material_id=material_id, lca_stage_module_submodule=stage, **values)
 
 
@@ -147,7 +147,7 @@ def test_an_empty_declaration_flag_skips_the_indicator():
 
 def test_the_check_is_skipped_without_a_methodology():
     wide = wide_record("MAT-1", gwp_total_b8=Decimal("1"))
-    tall = [tall_record("MAT-1", "B8", gwp_total=Decimal("1"))]
+    tall = [tall_record("MAT-1", LCAStageOrModuleOrSubModule.B8, gwp_total=Decimal("1"))]
 
     findings = check_declared_results(project(None, [material(wide=wide, tall=tall)], gwp_total=False))
 

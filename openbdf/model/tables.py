@@ -58,7 +58,7 @@ class ProjectMaterialDatabaseRecord(ProjectMaterialDatabaseBaseIngest, SQLModel,
     id: Optional[int] = Field(default=None, primary_key=True)
 
     # Relationship to Project
-    project_record_id: int = Field(foreign_key="project_record.id", nullable=False)
+    project_record_id: int | None = Field(default=None, foreign_key="project_record.id", nullable=False)
     project_record: ProjectRecord | None = Relationship(back_populates="project_material_database")
 
 
