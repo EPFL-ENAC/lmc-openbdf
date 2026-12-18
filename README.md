@@ -62,44 +62,136 @@ The `open` command also accepts `.parquet` files. Each file becomes one sheet na
 
 > [!NOTE] Multiple translators can be merged with a single command, as shown above. `-t` accepts either an Excel file or a directory of sheet CSV files. When two translators translate the same category, the last one wins.
 
+### Preprocessors
+
+Some datasets have many projects in one set of files. A preprocessor splits these files into collections, and `openbdf open` opens each collection as one document. Give the preprocessor file with `-p`:
+
+```bash
+uv run openbdf open \
+  -p preprocessors/preprocessor_slice.py \
+  path/to/general_info.xlsx \
+  path/to/bill_of_materials.parquet \
+  path/to/lca_results.parquet \
+  -t translators/translator_bec_slice \
+  -t translators/translator_bmc_slice \
+  -t translators/translator_slice \
+  -o output_dir \
+  --jobs 4
+```
+
+- The input files go to the preprocessor. Each preprocessor gives the order and the types of the files that it needs.
+- `-o` is a directory. Each collection is saved as `<directory>/<collection name>.xlsx`. The default is `./output`.
+- The preprocessor writes the collection files to a temporary directory. To keep them, add `--keep-preprocessed DIR`.
+- `--jobs N` opens N collections in parallel. The default is 1.
+- `--draft`, `--no-excel-export` and `--no-drop-invalid-materials` apply to each collection.
+- When a collection fails, the command shows its findings and continues with the next collection. At the end, it shows the failed collections and exits with code 1.
+
+A preprocessor file must contain exactly one subclass of `openbdf.lib.preprocessor.Preprocessor`. Its `run` method writes the files into `output_dir` and returns them by collection name. The collection name becomes the output file name. Other parameters of `run` must have a default value. openbdf does not use them.
+
+```python
+from pathlib import Path
+
+import pandas as pd
+
+from openbdf.lib.preprocessor import Preprocessor
+
+
+class ByProjectPreprocessor(Preprocessor):
+    def run(self, inputs: list[Path], output_dir: Path, limit: int | None = None) -> dict[str, list[Path]]:
+        if len(inputs) != 1:
+            raise ValueError(f"Expected 1 parquet file, got {len(inputs)}")
+        collections = {}
+        for project, rows in list(pd.read_parquet(inputs[0]).groupby("project"))[:limit]:
+            directory = output_dir / project
+            directory.mkdir()
+            rows.to_parquet(directory / "Bill of Materials.parquet", index=False)
+            collections[project] = [directory / "Bill of Materials.parquet"]
+        return collections
+```
+
+openbdf checks the class and the `run` signature before it runs the preprocessor. It also checks the result: the collection names must be file names, and the files must exist. If `run` raises a `ValueError`, openbdf shows the message and exits with code 1.
+
 
 ## Backend integration
 
-The parser is a plain library. Install it without the CLI extra (`typer` and `rich`) until a release is on PyPI:
+The parser is a plain library. Add it from GitHub, pinned to a release tag. The base install does not include the CLI extra (`typer` and `rich`):
 
 ```bash
-uv add git+https://github.com/EPFL-ENAC/lmc-openbdf
+uv add git+https://github.com/EPFL-ENAC/lmc-openbdf --tag v0.1.6
 ```
 
-Pass uploaded workbooks as bytes. `ExcelSheetSource` also accepts paths and open file objects.
+Use the tag of the release that you need. This command adds `openbdf` to the dependencies, and `openbdf = { git = "https://github.com/EPFL-ENAC/lmc-openbdf", tag = "v0.1.6" }` to `[tool.uv.sources]`.
+
+`ingest` follows the `openbdf open` command. Without `draft`, a workbook that has reject findings is not accepted, as `openbdf open` does not save it. With `draft`, the project is returned with its reject findings.
 
 ```python
 from openbdf.lib.converters.dataframe import project_package_from_tables
 from openbdf.lib.converters.translators import DocumentTranslator
 from openbdf.lib.openbdf_tables import OpenBDFTables
-from openbdf.lib.sources import ExcelSheetSource
-from openbdf.lib.validation import DroppedLine, OpenBDFValidationError, sort_findings, validate_project
+from openbdf.lib.sources import SheetSource
+from openbdf.lib.validation import DroppedLine, OpenBDFValidationError, Severity, sort_findings, validate_project
 from openbdf.model.tables import ProjectRecord
 
 
-def ingest(workbooks: list[bytes]) -> tuple[ProjectRecord, list[OpenBDFValidationError]]:
-    """Convert uploaded workbooks into a ProjectRecord graph and its validation findings."""
-    translator = DocumentTranslator.default_openbdf_translator()
+class RejectedWorkbook(Exception):
+    def __init__(self, findings: list[OpenBDFValidationError]):
+        super().__init__(f"{len(findings)} findings, some of them rejects")
+        self.findings = findings
+
+
+def ingest(
+    source: SheetSource, translator: DocumentTranslator | None = None, draft: bool = False
+) -> tuple[ProjectRecord, list[OpenBDFValidationError]]:
+    """Convert the sheets of a source into a ProjectRecord graph and its validation findings."""
+    translator = translator or DocumentTranslator.default_openbdf_translator()
     findings: list[OpenBDFValidationError] = []
 
-    with ExcelSheetSource(workbooks) as source:
+    with source:
         tables = OpenBDFTables.from_source(source, translator)
     if tables is None:
         raise ValueError("No project sheet or bill of materials sheet found.")
 
-    project = project_package_from_tables(tables, translator, findings=findings)
+    project = project_package_from_tables(tables, translator, findings=findings, draft=draft)
     findings += validate_project(
         project,
         tables,
         document_translator=translator,
         dropped_rows=frozenset(f.row for f in findings if isinstance(f, DroppedLine) and f.row is not None),
     )
-    return project, sort_findings(findings)
+    findings = sort_findings(findings)
+    if not draft and any(f.severity is Severity.REJECT for f in findings):
+        raise RejectedWorkbook(findings)
+    return project, findings
+```
+
+Give uploaded workbooks as bytes. `ExcelSheetSource` also accepts paths and open file objects:
+
+```python
+from openbdf.lib.sources import ExcelSheetSource
+
+project, findings = ingest(ExcelSheetSource([uploaded_bytes]))
+```
+
+To ingest the collections of a preprocessor, use `load_preprocessor` and `run_preprocessor`. `sheet_source` opens Excel and parquet files as one source:
+
+```python
+import tempfile
+
+from openbdf.lib.preprocessor import load_preprocessor, run_preprocessor
+from openbdf.lib.sources import sheet_source
+
+translator = sum(
+    (
+        DocumentTranslator.from_csv_dir(path, attribute_name_col=0, translated_name_col=1, default_value_col=5, preprocess_rule_col=6)
+        for path in ("translators/translator_bec_slice", "translators/translator_bmc_slice", "translators/translator_slice")
+    ),
+    DocumentTranslator(),
+)
+preprocessor = load_preprocessor("preprocessors/preprocessor_slice.py")
+with tempfile.TemporaryDirectory() as work_dir:
+    collections = run_preprocessor(preprocessor, ["general_info.xlsx", "bom.parquet", "results.parquet"], work_dir)
+    for name, files in collections.items():
+        project, findings = ingest(sheet_source(files), translator)
 ```
 
 `project` is a `ProjectRecord` graph of SQLModel classes, listed in `openbdf/model/tables.py`. Create the tables with `SQLModel.metadata.create_all(engine)` or with an Alembic migration, then add the graph to a session.

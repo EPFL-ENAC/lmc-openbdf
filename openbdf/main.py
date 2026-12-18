@@ -1,3 +1,7 @@
+import multiprocessing
+import tempfile
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import nullcontext
 from pathlib import Path
 
 import typer
@@ -15,8 +19,8 @@ from openbdf.lib.converters.dataframe import project_package_from_tables
 from openbdf.lib.converters.translator_csv import workbook_sheets_to_csv_dir
 from openbdf.lib.converters.translators import ABOUT_SHEET_NAME, DocumentTranslator
 from openbdf.lib.openbdf_tables import OpenBDFTables
-from openbdf.lib.sources import CompositeSheetSource, ParquetSheetSource
-from openbdf.lib.sources.excel_source import DuplicateSheetNamesError, ExcelSheetSource
+from openbdf.lib.preprocessor import load_preprocessor, run_preprocessor
+from openbdf.lib.sources import DuplicateSheetNamesError, sheet_source
 from openbdf.lib.validation import (
     DroppedLine,
     OpenBDFValidationError,
@@ -79,9 +83,74 @@ def codes():
         typer.echo(line)
 
 
+def open_document(
+    files: list[Path],
+    document_translator: DocumentTranslator,
+    *,
+    draft: bool,
+    drop_invalid: bool,
+    output_path: Path | None,
+) -> tuple[bool, list[str]]:
+    """Open the files as one document and save it to output_path, if given.
+
+    Return False if the document was not accepted, and the messages for the terminal.
+    """
+    try:
+        with sheet_source(files) as source:
+            tables = OpenBDFTables.from_source(source, document_translator)
+    except DuplicateSheetNamesError as exc:
+        return False, [f"Error: {exc}"]
+
+    if tables is None:
+        return False, ["Error: the files contain no project sheet or bill of materials sheet."]
+
+    findings: list[OpenBDFValidationError] = []
+    project = project_package_from_tables(
+        tables,
+        document_translator,
+        findings=findings,
+        draft=draft,
+        drop_invalid=drop_invalid,
+    )
+    findings.extend(
+        validate_project(
+            project,
+            tables,
+            document_translator=document_translator,
+            dropped_rows=frozenset(
+                finding.row for finding in findings if isinstance(finding, DroppedLine) and finding.row is not None
+            ),
+        )
+    )
+    lines = format_findings(sort_findings(findings))
+
+    if not draft and any(finding.severity is Severity.REJECT for finding in findings):
+        lines.append(
+            "The workbook has reject findings, so it was not saved. Use --draft to save it anyway."
+            if output_path is not None
+            else "The workbook has reject findings."
+        )
+        return False, lines
+
+    if output_path is not None:
+        save_openbdf_to_xlsx(xlsx_path=output_path, project=project)
+    return True, lines
+
+
+def open_collection(files: list[Path], document_translator: DocumentTranslator, **options) -> tuple[bool, list[str]]:
+    """open_document for one collection of many: an error fails only this collection."""
+    try:
+        return open_document(files, document_translator, **options)
+    except Exception as exc:
+        return False, [f"Error: {type(exc).__name__}: {exc}"]
+
+
 @app.command(name="open", no_args_is_help=True)
 def open(
-    files: list[Path] = typer.Argument(..., help="One or more Excel files to open as a single document"),
+    files: list[Path] = typer.Argument(
+        ...,
+        help="One or more Excel or parquet files to open as a single document. With --preprocessor, the input files of the preprocessor.",
+    ),
     translator_paths: list[str] = typer.Option(
         [],
         "--translator",
@@ -138,7 +207,28 @@ def open(
         None,
         "--output-path",
         "-o",
-        help="File path where the opened document is saved. Defaults to ./output.xlsx.",
+        help="File path where the opened document is saved. Defaults to ./output.xlsx. With --preprocessor, the directory where each collection is saved as <name>.xlsx. Defaults to ./output.",
+    ),
+    preprocessor_path: Path | None = typer.Option(
+        None,
+        "--preprocessor",
+        "-p",
+        exists=True,
+        dir_okay=False,
+        help="Python file with one openbdf.lib.preprocessor.Preprocessor subclass. It splits the input files into collections, and each collection is opened as one document.",
+    ),
+    keep_preprocessed: Path | None = typer.Option(
+        None,
+        "--keep-preprocessed",
+        file_okay=False,
+        help="Directory where the preprocessor writes the collection files. Defaults to a temporary directory that is deleted at the end.",
+    ),
+    jobs: int = typer.Option(
+        1,
+        "--jobs",
+        "-j",
+        min=1,
+        help="Number of collections opened in parallel. Requires --preprocessor.",
     ),
 ):
     """
@@ -146,9 +236,13 @@ def open(
     Usage:
         openbdf open project.xlsx
         openbdf open project.xlsx materials.xlsx results.xlsx
+        openbdf open -p preprocessor.py -t translator -o output_dir dataset_a.xlsx dataset_b.parquet
     """
     if not excel_export and output_path is not None:
         typer.echo("Error: --output-path conflicts with --no-excel-export.", err=True)
+        raise typer.Exit(code=1)
+    if preprocessor_path is None and (jobs != 1 or keep_preprocessed is not None):
+        typer.echo("Error: --jobs and --keep-preprocessed require --preprocessor.", err=True)
         raise typer.Exit(code=1)
 
     if translator_paths:
@@ -176,61 +270,63 @@ def open(
     else:
         document_translator = DocumentTranslator.default_openbdf_translator()
 
-    parquet_files = [file for file in files if file.suffix.lower() == ".parquet"]
-    excel_files = [file for file in files if file.suffix.lower() != ".parquet"]
+    options = {"draft": draft, "drop_invalid": drop_invalid_materials}
+    if preprocessor_path is None:
+        ok, lines = open_document(
+            files,
+            document_translator,
+            output_path=(output_path or Path("./output.xlsx")) if excel_export else None,
+            **options,
+        )
+        for line in lines:
+            typer.echo(line, err=True)
+        if not ok:
+            raise typer.Exit(code=1)
+        return
 
-    try:
-        if excel_files and parquet_files:
-            with CompositeSheetSource([ExcelSheetSource(excel_files), ParquetSheetSource(parquet_files)]) as source:
-                tables = OpenBDFTables.from_source(source, document_translator)
-        elif parquet_files:
-            with ParquetSheetSource(parquet_files) as source:
-                tables = OpenBDFTables.from_source(source, document_translator)
+    output_dir = output_path or Path("./output")
+    if keep_preprocessed is not None:
+        keep_preprocessed.mkdir(parents=True, exist_ok=True)
+    with nullcontext(keep_preprocessed) if keep_preprocessed else tempfile.TemporaryDirectory() as work_dir:
+        try:
+            collections = run_preprocessor(load_preprocessor(preprocessor_path), files, work_dir)
+        except ValueError as exc:
+            typer.echo(f"Error: {exc}", err=True)
+            raise typer.Exit(code=1) from exc
+        if excel_export:
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+        failed: list[str] = []
+
+        def report(name: str, ok: bool, lines: list[str]) -> None:
+            typer.echo(f"== {name} ==", err=True)
+            for line in lines:
+                typer.echo(line, err=True)
+            if not ok:
+                failed.append(name)
+
+        def output_for(name: str) -> Path | None:
+            return output_dir / f"{name}.xlsx" if excel_export else None
+
+        if jobs == 1:
+            for name, paths in collections.items():
+                report(name, *open_collection(paths, document_translator, output_path=output_for(name), **options))
         else:
-            with ExcelSheetSource(files) as source:
-                tables = OpenBDFTables.from_source(source, document_translator)
-    except DuplicateSheetNamesError as exc:
-        typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=1) from exc
+            with ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
+                futures = {
+                    pool.submit(
+                        open_collection, paths, document_translator, output_path=output_for(name), **options
+                    ): name
+                    for name, paths in collections.items()
+                }
+                for future in as_completed(futures):
+                    report(futures[future], *future.result())
 
-    if tables is None:
-        typer.echo("Error: the files contain no project sheet or bill of materials sheet.", err=True)
+    action = "Saved" if excel_export else "Validated"
+    typer.echo(f"{action} {len(collections) - len(failed)} of {len(collections)} collections.", err=True)
+    if failed:
+        typer.echo(f"Failed: {', '.join(sorted(failed))}", err=True)
         raise typer.Exit(code=1)
-
-    findings: list[OpenBDFValidationError] = []
-    project = project_package_from_tables(
-        tables,
-        document_translator,
-        findings=findings,
-        draft=draft,
-        drop_invalid=drop_invalid_materials,
-    )
-    findings.extend(
-        validate_project(
-            project,
-            tables,
-            document_translator=document_translator,
-            dropped_rows=frozenset(
-                finding.row for finding in findings if isinstance(finding, DroppedLine) and finding.row is not None
-            ),
-        )
-    )
-    findings = sort_findings(findings)
-
-    for line in format_findings(findings):
-        typer.echo(line, err=True)
-
-    if not draft and any(finding.severity is Severity.REJECT for finding in findings):
-        typer.echo(
-            "The workbook has reject findings, so it was not saved. Use --draft to save it anyway."
-            if excel_export
-            else "The workbook has reject findings.",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-
-    if excel_export:
-        save_openbdf_to_xlsx(xlsx_path=output_path or Path("./output.xlsx"), project=project)
 
 
 @app.command(name="save-template", no_args_is_help=True)
