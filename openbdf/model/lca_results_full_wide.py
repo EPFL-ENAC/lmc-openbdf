@@ -15,14 +15,27 @@ from .field_metadata import openbdf_field_metadata
 
 
 class LCAResultsWideFullBase(SQLModel):
-    material_id: str = Field(
+    element_id: Optional[str] = Field(
         max_length=200,
-        description="The unique identifier for the material within the project context, referencing the Bill of Materials.",
+        default=None,
+        description="Identifier of the building element of the result. Any value that is not in the form ELM-n is replaced: rows with the same value get the same ELM-n, also in the Bill of Materials. If empty, filled from the Bill of Materials row with the same Material ID. Example: ELM-1.",
+        schema_extra=openbdf_field_metadata(
+            attribute_name="Element ID",
+            field_code="element_id",
+            description="Identifier of the building element of the result. Any value that is not in the form ELM-n is replaced: rows with the same value get the same ELM-n, also in the Bill of Materials. If empty, filled from the Bill of Materials row with the same Material ID. Example: ELM-1.",
+            requirements=Requirement.AUTOMATIC,
+        ),
+    )
+
+    material_id: Optional[str] = Field(
+        max_length=200,
+        default=None,
+        description="The unique identifier for the material within the project context, referencing the Bill of Materials. Empty when the result is given for a full element.",
         schema_extra=openbdf_field_metadata(
             attribute_name="Material ID",
             field_code="material_id",
-            description="The unique identifier for the material within the project context, referencing the Bill of Materials.",
-            requirements=Requirement.REQUIRED,
+            description="The unique identifier for the material within the project context, referencing the Bill of Materials. Empty when the result is given for a full element.",
+            requirements=Requirement.OPTIONAL,
         ),
     )
 

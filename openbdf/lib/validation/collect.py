@@ -7,7 +7,12 @@ import pandas as pd
 
 from openbdf.lib.converters.translators import COMMON_CATEGORY_PROPERTIES, DocumentTranslator, field_code_frame
 from openbdf.lib.openbdf_tables import OpenBDFTables
-from openbdf.lib.validation.declared_results import check_declared_results, check_stage_totals, wide_blocks
+from openbdf.lib.validation.declared_results import (
+    check_declared_results,
+    check_stage_totals,
+    result_units,
+    wide_blocks,
+)
 from openbdf.lib.validation.errors import (
     BillOfMaterialsWithoutProjectMaterialDatabaseLine,
     DuplicatedProjectMaterialDatabaseLine,
@@ -198,12 +203,15 @@ def check_result_row_alignment(
     """
     E004 and E005. The bill of materials and the wide results sheet hold one row per material,
     so they are compared by position. The check reads the source rows, before any invalid
-    line is dropped, because dropping a row would shift every later row.
+    line is dropped, because dropping a row would shift every later row. A wide sheet that gives
+    an element_id holds results per element, so it is not compared.
     """
     if results_wide is None:
         return []
     bill_of_materials = _without_blank_rows(bill_of_materials)
     results_wide = _without_blank_rows(results_wide)
+    if "element_id" in results_wide.columns and not results_wide["element_id"].map(_is_blank).all():
+        return []
 
     findings: list[OpenBDFValidationError] = []
     if len(bill_of_materials) != len(results_wide):
@@ -324,8 +332,7 @@ def _boundary_reaches_b_or_c(project: Any) -> bool:
         for suffix, _ in columns:
             if not suffix or suffix in TOTAL_STAGE_SUFFIXES or not suffix.startswith(("b", "c")):
                 continue
-            for material in project.bill_of_materials:
-                wide = material.lca_results_full_record
+            for _, wide, _ in result_units(project):
                 if wide is not None and getattr(wide, f"{code}_{suffix}", None) is not None:
                     return True
     return False

@@ -41,27 +41,61 @@ _RELATIVE_TOLERANCE = Decimal("0.01")
 _MINOR_DEVIATION = Decimal("0.05")
 
 
+def result_units(project: Any) -> list[tuple[str, Any, list[Any]]]:
+    """
+    Return (label, wide row, tall rows) for each material and each element that carries results.
+
+    A result row linked to a bill of materials row belongs to that material. Another result row
+    belongs to its element, or to its material_id when it has no element_id. A material row of an
+    element with results of its own is left out, because the element carries its results.
+    """
+    unlinked: dict[str, list[Any]] = defaultdict(lambda: [None, []])
+    for wide in getattr(project, "lca_results_wide", None) or []:
+        if getattr(wide, "building_bill_materials_slim_record", None) is None:
+            unlinked[_unit_label(wide)][0] = wide
+    for tall in getattr(project, "lca_results_tall", None) or []:
+        if getattr(tall, "building_bill_materials_slim_record", None) is None:
+            unlinked[_unit_label(tall)][1].append(tall)
+
+    units = [
+        (
+            f"material {material.material_id}",
+            material.lca_results_full_record,
+            material.lca_results_tall_full_records or [],
+        )
+        for material in project.bill_of_materials
+        if material.lca_results_full_record is not None
+        or material.lca_results_tall_full_records
+        or f"element {getattr(material, 'element_id', None)}" not in unlinked
+    ]
+    units.extend((label, wide, tall) for label, (wide, tall) in unlinked.items())
+    return units
+
+
+def _unit_label(result: Any) -> str:
+    return f"element {result.element_id}" if result.element_id else f"material {result.material_id}"
+
+
 def check_stage_totals(project: Any) -> list[OpenBDFValidationError]:
     """
-    E017 to E019 and W011, on the wide results of each material. An aggregate stage and
-    its sub-modules must not carry values beside each other, and the total column must
+    E017 to E019 and W011, on the wide results of each material or element. An aggregate stage
+    and its sub-modules must not carry values beside each other, and the total column must
     match the sum over the modules A to C, with module D left out.
     """
     findings: list[OpenBDFValidationError] = []
-    for material in project.bill_of_materials:
-        wide = material.lca_results_full_record
+    for label, wide, _ in result_units(project):
         if wide is None:
             continue
         for indicator in INDICATORS:
             code = indicator.code
             suffixes = {suffix for suffix, _ in wide_blocks().get(code, ()) if suffix and suffix != "total"}
             values = {suffix: getattr(wide, f"{code}_{suffix}", None) for suffix in suffixes}
-            findings.extend(_check_stage_coexistence(material.material_id, code, values))
-            findings.extend(_check_total(material.material_id, code, wide, values))
+            findings.extend(_check_stage_coexistence(label, code, values))
+            findings.extend(_check_total(code, wide, values))
     return findings
 
 
-def _check_stage_coexistence(material_id: str, code: str, values: dict[str, Any]) -> list[OpenBDFValidationError]:
+def _check_stage_coexistence(label: str, code: str, values: dict[str, Any]) -> list[OpenBDFValidationError]:
     findings: list[OpenBDFValidationError] = []
     for aggregate, children in AGGREGATE_CHILDREN.items():
         if values.get(aggregate) is None:
@@ -72,7 +106,7 @@ def _check_stage_coexistence(material_id: str, code: str, values: dict[str, Any]
             findings.append(
                 AggregateAndSubModulesBothFilled(
                     f"Module {STAGE_DISPLAY_BY_SUFFIX.get(aggregate, aggregate)} and its sub-modules {names} "
-                    f"are both populated for material {material_id}",
+                    f"are both populated for {label}",
                     source=WIDE_SHEET,
                 )
             )
@@ -80,7 +114,6 @@ def _check_stage_coexistence(material_id: str, code: str, values: dict[str, Any]
 
 
 def _check_total(
-    material_id: str,
     code: str,
     wide: Any,
     values: dict[str, Any],
@@ -168,19 +201,19 @@ def check_declared_results(project: Any) -> list[OpenBDFValidationError]:
         return []
 
     findings: list[OpenBDFValidationError] = []
-    for material in project.bill_of_materials:
+    for label, wide, tall in result_units(project):
         for indicator in INDICATORS:
             declared = getattr(project, f"lca_{indicator.code}_declared", None)
             if declared is None:
                 continue
             findings.extend(
                 _check_indicator(
-                    material_id=material.material_id,
+                    label=label,
                     code=indicator.code,
                     declared=declared,
                     methodology=methodology,
-                    wide=material.lca_results_full_record,
-                    tall=material.lca_results_tall_full_records or [],
+                    wide=wide,
+                    tall=tall,
                 )
             )
 
@@ -188,7 +221,7 @@ def check_declared_results(project: Any) -> list[OpenBDFValidationError]:
 
 
 def _check_indicator(
-    material_id: str,
+    label: str,
     code: str,
     declared: bool,
     methodology: LCIAMethodology,
@@ -211,8 +244,7 @@ def _check_indicator(
         if missing:
             findings.append(
                 DeclaredIndicatorWithoutResults(
-                    f"Indicator {code} is declared but carries no result in {', '.join(missing)} "
-                    f"for material {material_id}",
+                    f"Indicator {code} is declared but carries no result in {', '.join(missing)} for {label}",
                     source=WIDE_SHEET,
                 )
             )
@@ -220,8 +252,7 @@ def _check_indicator(
         if missing_tall:
             findings.append(
                 DeclaredIndicatorWithoutResults(
-                    f"Indicator {code} is declared but carries no result in {', '.join(missing_tall)} "
-                    f"for material {material_id}",
+                    f"Indicator {code} is declared but carries no result in {', '.join(missing_tall)} for {label}",
                     source=TALL_SHEET,
                 )
             )
@@ -230,8 +261,7 @@ def _check_indicator(
         if undeclared:
             findings.append(
                 ResultsWithoutIndicatorDeclaration(
-                    f"Indicator {code} carries a result in {', '.join(undeclared)} "
-                    f"but is not declared for material {material_id}",
+                    f"Indicator {code} carries a result in {', '.join(undeclared)} but is not declared for {label}",
                     source=WIDE_SHEET,
                 )
             )
@@ -240,7 +270,7 @@ def _check_indicator(
             findings.append(
                 ResultsWithoutIndicatorDeclaration(
                     f"Indicator {code} carries a result in {', '.join(undeclared_tall)} "
-                    f"but is not declared for material {material_id}",
+                    f"but is not declared for {label}",
                     source=TALL_SHEET,
                 )
             )

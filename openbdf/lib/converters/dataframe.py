@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from enum import Enum
 from typing import Any, Optional, TypeVar
 
@@ -18,8 +20,12 @@ from openbdf.lib.validation.collect import _is_blank
 from openbdf.lib.validation.errors import (
     DroppedLine,
     DuplicateFieldCode,
+    ElementWithoutResult,
     OpenBDFValidationError,
+    ResultIdConflict,
+    ResultWithoutId,
     TypeMismatch,
+    UnattachedResult,
     UnknownEnumValue,
     UnresolvedHeaderValue,
     findings_from_validation_error,
@@ -41,7 +47,27 @@ from openbdf.model.tables import (
 
 PROJECT_EXCLUDED_FIELDS = {"id", "bill_of_materials"}
 BOM_EXCLUDED_FIELDS = {"id", "project_id", "project"}
-RESULTS_EXCLUDED_FIELDS = {"id", "building_bill_materials_slim_record_id", "building_bill_materials_slim_record"}
+
+# Result fields that identify or describe a row. Every other field holds a result value.
+RESULT_KEY_FIELDS = frozenset({
+    "element_id",
+    "material_id",
+    "lca_stage_module_submodule",
+    "lca_stage",
+    "lca_module",
+    "lca_submodule",
+    "process_year",
+    "material_flow_type",
+    "scenario_label",
+})
+
+RESULTS_EXCLUDED_FIELDS = {
+    "id",
+    "project_id",
+    "project",
+    "building_bill_materials_slim_record_id",
+    "building_bill_materials_slim_record",
+}
 
 # Fields that take their value from the name of the filled column when no column maps to them.
 HEADER_VALUE_FIELDS: dict[str, frozenset[str]] = {
@@ -214,9 +240,11 @@ def horizontal_from_dataframe(
     document_translator: DocumentTranslator | None = None,
     findings: list[OpenBDFValidationError] | None = None,
     drop_invalid: bool = False,
+    rows: list[int] | None = None,
 ) -> list[ModelT]:
     """
     Build a list of model instances from a horizontal dataframe.
+    If rows is given, it receives the sheet row of each returned instance.
 
     Dataframe columns are interpreted as field_code values.
     Unknown columns are ignored.
@@ -269,8 +297,20 @@ def horizontal_from_dataframe(
     header_plans = _header_value_plans(df, fields, seen_field_names, translator_category, document_translator)
 
     material_id_field = model_cls.model_fields.get("material_id")
+    # A results sheet with no identifier column can pair with the bill of materials only by position.
     generate_material_ids = (
-        material_id_field is not None and material_id_field.is_required() and "material_id" not in seen_field_names
+        material_id_field is not None
+        and "material_id" not in seen_field_names
+        and (material_id_field.is_required() or "element_id" not in seen_field_names)
+    )
+    material_id_columns = [
+        position
+        for position, column_plan in enumerate(column_plans)
+        if any(field_name == "material_id" for field_name, _, _ in column_plan)
+    ]
+    # A bill of materials row with an empty material_id gets a row key, which fill_ids turns into a MAT-n.
+    fill_empty_material_ids = (
+        material_id_field is not None and material_id_field.is_required() and bool(material_id_columns)
     )
     generated_material_id_count = 0
 
@@ -355,6 +395,9 @@ def horizontal_from_dataframe(
             # still consumes an id, so the results rows keep their positional partner.
             generated_material_id_count += 1
             kwargs["material_id"] = f"MAT-{generated_material_id_count}"
+        source_material_id = kwargs.get("material_id")
+        if fill_empty_material_ids and not source_material_id:
+            kwargs["material_id"] = f"row {row}"
 
         record = ingest_cls(**kwargs)
         try:
@@ -374,7 +417,8 @@ def horizontal_from_dataframe(
             if drop_invalid and any(finding.code == "E001" for finding in row_findings):
                 findings.append(
                     DroppedLine(
-                        _dropped_line_message(row, kwargs.get("material_id"), row_findings),
+                        _dropped_line_message(row, source_material_id, row_findings),
+                        material_id=kwargs.get("material_id"),
                         source=translator_category,
                         row=row,
                     )
@@ -383,6 +427,8 @@ def horizontal_from_dataframe(
 
         findings.extend(row_findings)
         items.append(record)
+        if rows is not None:
+            rows.append(row)
 
     return items
 
@@ -589,6 +635,7 @@ def results_wide_from_dataframe(
     document_translator: DocumentTranslator | None = None,
     *,
     findings: list[OpenBDFValidationError] | None = None,
+    rows: list[int] | None = None,
 ) -> list[LCAResultsWideFullBase]:
     """
     Build a list of LCAResultsWideFullBase from a dataframe produced
@@ -601,7 +648,106 @@ def results_wide_from_dataframe(
         excluded_fields=RESULTS_EXCLUDED_FIELDS,
         document_translator=document_translator,
         findings=findings,
+        rows=rows,
     )
+
+
+ResultT = TypeVar("ResultT", LCAResultsWideFullRecord, LCAResultsTallFullRecord)
+
+
+def link_results(
+    results: list[ResultT],
+    rows: Iterable[int],
+    bill_of_materials: list[BuildingBillMaterialsSlimRecord],
+    source: str,
+    findings: list[OpenBDFValidationError],
+    dropped_material_ids: frozenset[str] = frozenset(),
+) -> list[tuple[ResultT, BuildingBillMaterialsSlimRecord | None]]:
+    """
+    Pair each result row with the bill of materials row of the same material_id, and fill the
+    empty element_id of either side from the other.
+
+    A row with no result value is skipped. A row with no identifier is dropped (E021), and so is
+    a row of a dropped bill of materials line (W012). A row whose material_id is not in the bill
+    of materials is kept without a link (W012). An element_id that differs from the one of the
+    material row is E022.
+    """
+    bom_by_material = {bom.material_id: bom for bom in bill_of_materials}
+    linked: list[tuple[ResultT, BuildingBillMaterialsSlimRecord | None]] = []
+    for row, result in zip(rows, results, strict=True):
+        if not _has_result_value(result):
+            continue
+        if not result.material_id and not result.element_id:
+            findings.append(
+                ResultWithoutId(
+                    f"Row {row}: the result has no element_id and no material_id; the row was discarded",
+                    source=source,
+                    row=row,
+                )
+            )
+            continue
+        if result.material_id in dropped_material_ids:
+            findings.append(
+                UnattachedResult(
+                    f"Row {row}: no bill of materials row has material_id {result.material_id!r}; "
+                    "its line was dropped, so the result was discarded",
+                    source=source,
+                    row=row,
+                )
+            )
+            continue
+        bom = bom_by_material.get(result.material_id) if result.material_id else None
+        if result.material_id and bom is None:
+            findings.append(
+                UnattachedResult(
+                    f"Row {row}: no bill of materials row has material_id {result.material_id!r}",
+                    source=source,
+                    row=row,
+                )
+            )
+        if bom is not None and result.element_id is None:
+            result.element_id = bom.element_id
+        elif bom is not None and bom.element_id is None:
+            bom.element_id = result.element_id
+        elif bom is not None and result.element_id != bom.element_id:
+            findings.append(
+                ResultIdConflict(
+                    f"Row {row}: element_id {result.element_id!r} differs from {bom.element_id!r} "
+                    f"of material_id {result.material_id!r} in the bill of materials",
+                    source=source,
+                    row=row,
+                )
+            )
+        linked.append((result, bom))
+    return linked
+
+
+def _has_result_value(result: LCAResultsWideFullRecord | LCAResultsTallFullRecord) -> bool:
+    return any(
+        getattr(result, field_name) is not None
+        for field_name in type(result).model_fields
+        if field_name not in RESULT_KEY_FIELDS and field_name not in RESULTS_EXCLUDED_FIELDS
+    )
+
+
+def check_elements_without_result(
+    bill_of_materials: list[BuildingBillMaterialsSlimRecord],
+    results: list[LCAResultsWideFullRecord] | list[LCAResultsTallFullRecord],
+) -> list[ElementWithoutResult]:
+    """W013 for each bill of materials element_id that no result row carries. No results, no check."""
+    if not results:
+        return []
+    result_elements = {result.element_id for result in results}
+    missing = Counter(
+        bom.element_id for bom in bill_of_materials if bom.element_id and bom.element_id not in result_elements
+    )
+    return [
+        ElementWithoutResult(
+            f"No LCA result row has element_id {element_id!r}, used by {count} bill of materials rows",
+            source=COMMON_CATEGORY_PROPERTIES["bom"]["name"],
+        )
+        for element_id, count in missing.items()
+    ]
 
 
 def results_tall_from_dataframe(
@@ -609,6 +755,7 @@ def results_tall_from_dataframe(
     document_translator: DocumentTranslator | None = None,
     *,
     findings: list[OpenBDFValidationError] | None = None,
+    rows: list[int] | None = None,
 ) -> list[LCAResultsTallBase]:
     """
     Build a list of LCAResultsTallBase from a dataframe produced
@@ -621,6 +768,7 @@ def results_tall_from_dataframe(
         excluded_fields=RESULTS_EXCLUDED_FIELDS,
         document_translator=document_translator,
         findings=findings,
+        rows=rows,
     )
 
 
@@ -664,6 +812,7 @@ def project_package_from_tables(
         findings = []
 
     project_base = project_from_dataframe(tables.project, document_translator, findings=findings)
+    bom_findings_start = len(findings)
     bill_of_materials_base = bom_from_dataframe(
         tables.bill_of_materials,
         document_translator,
@@ -685,46 +834,65 @@ def project_package_from_tables(
         ProjectMaterialDatabaseRecord(**record.model_dump()) for record in project_material_database_base
     ]
     bill_of_materials = [BuildingBillMaterialsSlimRecord(**bom.model_dump()) for bom in bill_of_materials_base]
+    dropped_material_ids = frozenset(
+        finding.material_id
+        for finding in findings[bom_findings_start:]
+        if isinstance(finding, DroppedLine) and finding.material_id
+    )
 
-    material_id_to_bom = {bom.material_id: bom for bom in bill_of_materials}
-
-    results_wide: list[LCAResultsWideFullRecord] = []
-
+    results_wide: list[tuple[LCAResultsWideFullRecord, BuildingBillMaterialsSlimRecord | None]] = []
     if tables.results_wide is not None:
-        results_wide = [
-            LCAResultsWideFullRecord(**record.model_dump())
-            for record in results_wide_from_dataframe(tables.results_wide, document_translator, findings=findings)
-        ]
-        for result_wide in results_wide:
-            matching_bom = material_id_to_bom.get(result_wide.material_id, None)
-            if matching_bom is not None:
-                matching_bom.lca_results_full_record = result_wide
-
-    if tables.results_tall is not None:
-        tall_records = [
-            LCAResultsTallFullRecord(**record.model_dump())
-            for record in results_tall_from_dataframe(tables.results_tall, document_translator, findings=findings)
-        ]
-        for result_tall in tall_records:
-            matching_bom = material_id_to_bom.get(result_tall.material_id, None)
-            if matching_bom is not None:
-                matching_bom.lca_results_tall_full_records.append(result_tall)
-    elif results_wide:
-        for result_wide in results_wide:
-            matching_bom = material_id_to_bom.get(result_wide.material_id, None)
-            if matching_bom is not None:
-                matching_bom.lca_results_tall_full_records.extend(
-                    lca_results_wide_to_tall(
-                        result_wide,
-                        matching_bom,
-                        LCAResultsTallFullRecord,
-                    )
+        wide_rows: list[int] = []
+        results_wide = link_results(
+            [
+                LCAResultsWideFullRecord(**record.model_dump())
+                for record in results_wide_from_dataframe(
+                    tables.results_wide, document_translator, findings=findings, rows=wide_rows
                 )
+            ],
+            wide_rows,
+            bill_of_materials,
+            COMMON_CATEGORY_PROPERTIES["results_wide"]["name"],
+            findings,
+            dropped_material_ids,
+        )
+        for result_wide, bom in results_wide:
+            if bom is not None:
+                bom.lca_results_full_record = result_wide
+
+    results_tall: list[tuple[LCAResultsTallFullRecord, BuildingBillMaterialsSlimRecord | None]] = []
+    if tables.results_tall is not None:
+        tall_rows: list[int] = []
+        results_tall = link_results(
+            [
+                LCAResultsTallFullRecord(**record.model_dump())
+                for record in results_tall_from_dataframe(
+                    tables.results_tall, document_translator, findings=findings, rows=tall_rows
+                )
+            ],
+            tall_rows,
+            bill_of_materials,
+            COMMON_CATEGORY_PROPERTIES["results_tall"]["name"],
+            findings,
+            dropped_material_ids,
+        )
+    else:
+        results_tall = [
+            (result_tall, bom)
+            for result_wide, bom in results_wide
+            for result_tall in lca_results_wide_to_tall(result_wide, LCAResultsTallFullRecord)
+        ]
+    for result_tall, bom in results_tall:
+        if bom is not None:
+            bom.lca_results_tall_full_records.append(result_tall)
+    findings.extend(check_elements_without_result(bill_of_materials, [result for result, _ in results_tall]))
 
     project = ProjectRecord(
         **project_base.model_dump(),
         bill_of_materials=bill_of_materials,
         project_material_database=project_material_database,
+        lca_results_wide=[result for result, _ in results_wide],
+        lca_results_tall=[result for result, _ in results_tall],
     )
     fill_computed(
         project,

@@ -33,6 +33,8 @@ class ProjectRecord(ProjectRecordBaseIngest, SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     bill_of_materials: list["BuildingBillMaterialsSlimRecord"] = Relationship(back_populates="project")
     project_material_database: list["ProjectMaterialDatabaseRecord"] = Relationship(back_populates="project_record")
+    lca_results_wide: list["LCAResultsWideFullRecord"] = Relationship(back_populates="project")
+    lca_results_tall: list["LCAResultsTallFullRecord"] = Relationship(back_populates="project")
 
 
 class BuildingBillMaterialsSlimRecord(BuildingBillMaterialsSlimRecordBaseIngest, SQLModel, table=True):
@@ -67,9 +69,12 @@ class LCAResultsWideFullRecord(LCAResultsWideFullBaseIngest, SQLModel, table=Tru
 
     id: Optional[int] = Field(default=None, primary_key=True)
 
-    # Relationship to BuildingBillMaterialsSlimRecord
-    building_bill_materials_slim_record_id: int = Field(
-        foreign_key="building_bill_materials_slim_record.id", nullable=False
+    project_id: int = Field(foreign_key="project_record.id", nullable=False)
+    project: ProjectRecord | None = Relationship(back_populates="lca_results_wide")
+
+    # Set only when the result row is for one bill of materials row (same material_id).
+    building_bill_materials_slim_record_id: int | None = Field(
+        default=None, foreign_key="building_bill_materials_slim_record.id"
     )
     building_bill_materials_slim_record: BuildingBillMaterialsSlimRecord | None = Relationship(
         back_populates="lca_results_full_record"
@@ -81,9 +86,12 @@ class LCAResultsTallFullRecord(LCAResultsTallBaseIngest, SQLModel, table=True):
 
     id: Optional[int] = Field(default=None, primary_key=True)
 
-    # Relationship to BuildingBillMaterialsSlimRecord
-    building_bill_materials_slim_record_id: int = Field(
-        foreign_key="building_bill_materials_slim_record.id", nullable=False
+    project_id: int = Field(foreign_key="project_record.id", nullable=False)
+    project: ProjectRecord | None = Relationship(back_populates="lca_results_tall")
+
+    # Set only when the result row is for one bill of materials row (same material_id).
+    building_bill_materials_slim_record_id: int | None = Field(
+        default=None, foreign_key="building_bill_materials_slim_record.id"
     )
     building_bill_materials_slim_record: BuildingBillMaterialsSlimRecord | None = Relationship(
         back_populates="lca_results_tall_full_records"

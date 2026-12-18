@@ -365,7 +365,7 @@ def test_lca_stage_module_and_submodule_are_derived_from_the_full_life_cycle_mod
         building_bill_materials_slim_record_id=1,
     )
     row.lca_results_tall_full_records = [tall]
-    project = project_record(bill_of_materials=[row])
+    project = project_record(bill_of_materials=[row], lca_results_tall=[tall])
 
     fill_computed(project)
 

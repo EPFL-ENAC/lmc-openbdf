@@ -19,7 +19,8 @@ TABLES = (
 def test_only_the_keys_that_link_rows_are_not_null(table):
     not_null = {c.name for c in table.__table__.columns if not c.nullable}
     keys = {c.name for c in table.__table__.columns if c.primary_key or c.foreign_keys}
-    assert not_null == keys
+    # A result row given for a full element has no bill of materials row.
+    assert not_null == keys - {"building_bill_materials_slim_record_id"}
 
 
 def test_a_draft_without_a_required_field_can_be_stored():

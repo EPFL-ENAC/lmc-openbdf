@@ -20,12 +20,14 @@ class BuildingBillMaterialsSlimRecordBase(SQLModel):
     material_id: str = Field(
         max_length=200,
         description="Identifier of the bill of materials rows. The distinct material is identified by Material reference ID. "
-        "Example: MAT-2. One row from the Bill of Materials and the key that the result rows connect on.",
+        "Example: MAT-2. One row from the Bill of Materials and the key that the result rows connect on. "
+        "Any value that is not in the form MAT-n is replaced: rows with the same value get the same MAT-n, also in the LCA results.",
         schema_extra=openbdf_field_metadata(
             attribute_name="Bill of materials row ID",
             field_code="material_id",
             description="Identifier of the bill of materials rows. The distinct material is identified by Material reference ID. "
-            "Example: MAT-2. One row from the Bill of Materials and the key that the result rows connect on.",
+            "Example: MAT-2. One row from the Bill of Materials and the key that the result rows connect on. "
+            "Any value that is not in the form MAT-n is replaced: rows with the same value get the same MAT-n, also in the LCA results.",
             requirements=Requirement.AUTOMATIC,
             reference=Reference.GBDI,
         ),
@@ -88,6 +90,23 @@ class BuildingBillMaterialsSlimRecordBase(SQLModel):
             description="Position of the finished floor level relative to the natural or finished ground elevation. "
             "Example: Below ground for a foundation slab, Above ground for a facade.",
             requirements=Requirement.AUTOMATIC,
+        ),
+    )
+
+    element_id: Optional[str] = Field(
+        default=None,
+        max_length=200,
+        description="Identifier of the building element that the material row is part of. Any value that is not in "
+        "the form ELM-n is replaced: rows with the same value get the same ELM-n. If empty, filled from "
+        "the LCA result with the same Material ID. Example: ELM-1.",
+        schema_extra=openbdf_field_metadata(
+            attribute_name="Element ID",
+            field_code="element_id",
+            description="Identifier of the building element that the material row is part of. Any value that is not in "
+            "the form ELM-n is replaced: rows with the same value get the same ELM-n. If empty, filled from "
+            "the LCA result with the same Material ID. Example: ELM-1.",
+            requirements=Requirement.OPTIONAL,
+            reference=Reference.GBDI,
         ),
     )
 

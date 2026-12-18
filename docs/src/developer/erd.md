@@ -14,6 +14,7 @@ erDiagram
     INTEGER common_floor_level
     INTEGER floor_repetition
     VARCHAR common_above_below_ground
+    VARCHAR element_id
     VARCHAR bec_custom
     VARCHAR custom_bec_description
     VARCHAR bec_openbdf
@@ -25,12 +26,13 @@ erDiagram
     VARCHAR lca_dataset_material_name
     VARCHAR lca_database_name
     VARCHAR lca_dataset_link
-    VARCHAR material_data_type
-    more columns "10 more"
+    more columns "11 more"
   }
   lca_results_full_record {
     INTEGER id PK
+    INTEGER project_id FK
     INTEGER building_bill_materials_slim_record_id FK
+    VARCHAR element_id
     VARCHAR material_id
     NUMERIC gwp_total_a1_a3
     NUMERIC gwp_total_a1
@@ -47,13 +49,13 @@ erDiagram
     NUMERIC gwp_total_b1_2
     NUMERIC gwp_total_b2
     NUMERIC gwp_total_b3
-    NUMERIC gwp_total_b4
-    NUMERIC gwp_total_b5
-    more columns "592 more"
+    more columns "594 more"
   }
   lca_results_tall_full_record {
     INTEGER id PK
+    INTEGER project_id FK
     INTEGER building_bill_materials_slim_record_id FK
+    VARCHAR element_id
     VARCHAR material_id
     VARCHAR lca_stage_module_submodule
     VARCHAR lca_stage
@@ -70,9 +72,7 @@ erDiagram
     NUMERIC odp
     NUMERIC ap
     NUMERIC ap_ae
-    NUMERIC ep
-    NUMERIC ep_af
-    more columns "18 more"
+    more columns "20 more"
   }
   project_material_database {
     INTEGER id PK
@@ -123,5 +123,7 @@ erDiagram
   building_bill_materials_slim_record ||--o{ lca_results_full_record : "building_bill_materials_slim_record_id"
   building_bill_materials_slim_record ||--o{ lca_results_tall_full_record : "building_bill_materials_slim_record_id"
   project_record ||--o{ building_bill_materials_slim_record : "project_id"
+  project_record ||--o{ lca_results_full_record : "project_id"
+  project_record ||--o{ lca_results_tall_full_record : "project_id"
   project_record ||--o{ project_material_database : "project_record_id"
 ```

@@ -27,7 +27,8 @@ def test_generated_classes_are_in_sync_with_the_registry():
 
 def test_tall_module_has_static_fields():
     tall = _formatted("lca_results_full_tall.py")
-    assert "material_id: str = Field(" in tall
+    assert "element_id: Optional[str] = Field(" in tall
+    assert "material_id: Optional[str] = Field(" in tall
     assert "lca_stage_module_submodule: LCAStageOrModuleOrSubModule = Field(" in tall
     assert "lca_stage: Optional[LCAStageOrModuleOrSubModule] = Field(" in tall
     assert "lca_module: Optional[LCAStageOrModuleOrSubModule] = Field(" in tall
@@ -50,11 +51,11 @@ def test_wide_module_gwp_total_special_cases():
 
 
 def test_wide_module_has_expected_field_count():
-    """One material id, the gwp_total sub-module stages, and the per-indicator stages."""
+    """One element id, one material id, the gwp_total sub-module stages, and the per-indicator stages."""
     wide = _formatted("lca_results_full_wide.py")
     field_count = sum(1 for line in wide.splitlines() if " = Field(" in line)
     expected = (
-        1 + len(lca_results.GWP_TOTAL_STAGES) + 1 + (len(lca_results.INDICATORS) - 1) * (len(lca_results.STAGES) + 1)
+        2 + len(lca_results.GWP_TOTAL_STAGES) + 1 + (len(lca_results.INDICATORS) - 1) * (len(lca_results.STAGES) + 1)
     )
     assert field_count == expected
 

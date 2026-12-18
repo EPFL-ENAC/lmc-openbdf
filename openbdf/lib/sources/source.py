@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Collection, Protocol, Sequence, cast
 import pandas as pd
 
 if TYPE_CHECKING:
-    from openbdf.lib.sources.excel_source import ExcelSheetSource, ParquetSheetSource, WorkbookInput
+    from openbdf.lib.sources.excel_source import ExcelSheetSource, WorkbookInput
+    from openbdf.lib.sources.parquet_source import ParquetSheetSource
 
 
 class SheetSource(Protocol):

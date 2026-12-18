@@ -333,3 +333,25 @@ def test_an_empty_aggregate_column_sums_from_its_sub_modules():
     wide = wide_record("MAT-1", gwp_total_a1=Decimal("4"), gwp_total_a2=Decimal("3"), gwp_total_total=Decimal("7"))
 
     assert check_stage_totals(project(None, [material(wide=wide)])) == []
+
+
+def test_an_element_result_stands_for_the_material_rows_of_the_element():
+    wide = LCAResultsWideFullBase(element_id="ELM-1", **results("gwp_total", EN_15804_A2, gwp_total_d=None))
+    tall = [
+        LCAResultsTallBase(
+            element_id="ELM-1", lca_stage_module_submodule=record.lca_stage_module_submodule, gwp_total=record.gwp_total
+        )
+        for record in tall_results("gwp_total", EN_15804_A2)
+    ]
+    materials = [material("MAT-1"), material("MAT-2")]
+    for row in materials:
+        row.element_id = "ELM-1"
+    checked = project(EN_15804_A2, materials, gwp_total=True)
+    checked.lca_results_wide = [wide]
+    checked.lca_results_tall = tall
+
+    findings = check_declared_results(checked)
+
+    assert [str(finding) for finding in findings] == [
+        "W004: Indicator gwp_total is declared but carries no result in d for element ELM-1"
+    ]

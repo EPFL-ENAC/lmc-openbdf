@@ -222,6 +222,12 @@ class DroppedLine(OpenBDFValidationError):
     message_template = "Row <i>: line dropped: <reasons>"
     severity = Severity.WARNING
 
+    def __init__(
+        self, message: str, *, material_id: str | None = None, source: str = "", row: int | None = None
+    ) -> None:
+        super().__init__(message, source=source, row=row)
+        self.material_id = material_id
+
 
 class MissingSheet(OpenBDFValidationError):
     """W006: a sheet the specification requires is missing or empty, so its content was generated."""
@@ -268,6 +274,38 @@ class MinorTotalSumMismatch(OpenBDFValidationError):
 
     code = "W011"
     message_template = "<code> is <x>, the modules sum to <y>"
+    severity = Severity.WARNING
+
+
+class ResultWithoutId(OpenBDFValidationError):
+    """E021: an LCA result row has neither an element_id nor a material_id."""
+
+    code = "E021"
+    message_template = "Row <i>: the result has no element_id and no material_id; the row was discarded"
+
+
+class ResultIdConflict(OpenBDFValidationError):
+    """E022: the element_id of an LCA result row differs from the one of its bill of materials row."""
+
+    code = "E022"
+    message_template = "Row <i>: element_id <id> differs from <id> of material_id <id> in the bill of materials"
+
+
+class UnattachedResult(OpenBDFValidationError):
+    """W012: an LCA result row carries a material_id that no bill of materials row has."""
+
+    code = "W012"
+    message_template = (
+        "Row <i>: no bill of materials row has material_id <id>[; its line was dropped, so the result was discarded]"
+    )
+    severity = Severity.WARNING
+
+
+class ElementWithoutResult(OpenBDFValidationError):
+    """W013: bill of materials rows carry an element_id that no LCA result row has."""
+
+    code = "W013"
+    message_template = "No LCA result row has element_id <id>, used by <n> bill of materials rows"
     severity = Severity.WARNING
 
 

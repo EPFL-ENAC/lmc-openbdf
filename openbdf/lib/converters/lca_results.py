@@ -1,19 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, TypeVar, cast
 
 from openbdf.model.enums.lca import LCAStageOrModuleOrSubModule
 from openbdf.model.lca_results import GWP_TOTAL_STAGES, INDICATORS, STAGES
 from openbdf.model.lca_results_full_tall import LCAResultsTallBase
 from openbdf.model.lca_results_full_wide import LCAResultsWideFullBase
-
-
-class BillMaterialLike(Protocol):
-    """Structural type for a bill of materials record used by wide-to-tall conversion."""
-
-    material_id: str
-    id: int | None
-
 
 TallRecordT = TypeVar("TallRecordT", bound=LCAResultsTallBase)
 
@@ -44,21 +36,16 @@ def derive_lca_stage_chain(
 
 def lca_results_wide_to_tall(
     wide_result: LCAResultsWideFullBase,
-    bill_material: BillMaterialLike,
     tall_model_cls: type[TallRecordT],
 ) -> list[TallRecordT]:
-    """Convert a wide LCA result into its populated stage/module rows."""
-    if wide_result.material_id != bill_material.material_id:
-        raise ValueError(
-            "The wide LCA result material_id does not match the bill of materials material_id: "
-            f"{wide_result.material_id!r} != {bill_material.material_id!r}"
-        )
-
+    """Convert a wide LCA result into its populated stage/module rows, with the identifiers of the wide row."""
+    bill_material_id = getattr(wide_result, "building_bill_materials_slim_record_id", None)
     tall_results: list[TallRecordT] = []
 
     def append_tall_record(stage: LCAStageOrModuleOrSubModule, impact_values: dict[str, Any]) -> None:
         lca_stage, lca_module, lca_submodule = derive_lca_stage_chain(stage)
         record_values: dict[str, Any] = {
+            "element_id": wide_result.element_id,
             "material_id": wide_result.material_id,
             "lca_stage_module_submodule": stage,
             "lca_stage": lca_stage,
@@ -66,8 +53,8 @@ def lca_results_wide_to_tall(
             "lca_submodule": lca_submodule,
             **impact_values,
         }
-        if bill_material.id is not None:
-            record_values["building_bill_materials_slim_record_id"] = bill_material.id
+        if bill_material_id is not None:
+            record_values["building_bill_materials_slim_record_id"] = bill_material_id
 
         tall_results.append(tall_model_cls(**record_values))
 

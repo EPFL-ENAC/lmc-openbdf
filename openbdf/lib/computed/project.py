@@ -227,8 +227,5 @@ def _sheets(project: ProjectRecord) -> list[tuple[type[Any], list[Any]]]:
         (ProjectRecordBase, [project]),
         (BuildingBillMaterialsSlimRecordBase, bill_of_materials),
         (ProjectMaterialDatabaseBase, list(getattr(project, "project_material_database", None) or [])),
-        (
-            LCAResultsTallBase,
-            [tall for row in bill_of_materials for tall in row.lca_results_tall_full_records],
-        ),
+        (LCAResultsTallBase, list(getattr(project, "lca_results_tall", None) or [])),
     ]

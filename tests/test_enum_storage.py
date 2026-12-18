@@ -14,7 +14,7 @@ def test_enum_column_round_trips_the_value_used_by_the_json_payload():
         session.add(
             LCAResultsTallFullRecord(
                 material_id="M001",
-                building_bill_materials_slim_record_id=1,
+                project_id=1,
                 lca_stage_module_submodule=LCAStageOrModuleOrSubModule.A1,
             )
         )

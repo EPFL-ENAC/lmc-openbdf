@@ -6,7 +6,7 @@ from openbdf.lib.converters.translators import DocumentTranslator
 from openbdf.lib.validation.errors import OpenBDFValidationError
 from openbdf.model.tables import ProjectRecord
 
-from .elements import fill_bill_of_materials_elements
+from .elements import fill_bill_of_materials_elements, fill_ids
 from .materials import fill_materials
 from .project import fill_project_quantities
 from .results import fill_tall_results
@@ -31,6 +31,8 @@ def fill_computed(
     if findings is None:
         findings = []
 
+    fill_ids(project, "material_id", "MAT")
+    fill_ids(project, "element_id", "ELM")
     fill_materials(project, findings, generate_missing_lines=generate_missing_lines)
     fill_bill_of_materials_elements(project, document_translator, findings)
     fill_tall_results(project, findings)

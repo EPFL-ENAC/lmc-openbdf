@@ -59,6 +59,9 @@ addopts = "--cov=openbdf --cov-report term-missing --cov-report xml --cov-report
 testpaths = [
     "tests",
 ]
+pythonpath = [
+    ".",
+]
 
 [tool.setuptools.packages.find]
 include = ["openbdf*"]

@@ -15,12 +15,11 @@ TALL_SHEET = COMMON_CATEGORY_PROPERTIES["results_tall"]["name"]
 
 def fill_tall_results(project: ProjectRecord, findings: list[OpenBDFValidationError]) -> None:
     """Write lca_stage, lca_module and lca_submodule from lca_stage_module_submodule."""
-    for row in getattr(project, "bill_of_materials", None) or []:
-        for tall in row.lca_results_tall_full_records:
-            stage, module, submodule = _chain(tall.lca_stage_module_submodule)
-            write_automatic(tall, "lca_stage", stage, findings, source=TALL_SHEET)
-            write_automatic(tall, "lca_module", module, findings, source=TALL_SHEET)
-            write_automatic(tall, "lca_submodule", submodule, findings, source=TALL_SHEET)
+    for tall in getattr(project, "lca_results_tall", None) or []:
+        stage, module, submodule = _chain(tall.lca_stage_module_submodule)
+        write_automatic(tall, "lca_stage", stage, findings, source=TALL_SHEET)
+        write_automatic(tall, "lca_module", module, findings, source=TALL_SHEET)
+        write_automatic(tall, "lca_submodule", submodule, findings, source=TALL_SHEET)
 
 
 def _chain(

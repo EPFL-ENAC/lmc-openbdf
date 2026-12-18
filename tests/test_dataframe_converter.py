@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import pytest
 from pydantic import BaseModel
 
 from openbdf.lib.converters.dataframe import (
@@ -107,6 +108,7 @@ def tall_df(*material_ids: str) -> pd.DataFrame:
             material_id=material_id,
             lca_service_life=str(index * 10),
             lca_stages="A1" if index % 2 else "A2",
+            gwp_total=str(index),
         )
         for index, material_id in enumerate(material_ids, start=1)
     ]
@@ -280,13 +282,13 @@ def test_bom_ignores_an_unnamed_sheet_column():
 
 
 def test_project_package_from_tables_drop_invalid_drops_missing_required():
-    valid = bom_df("mat-1")
-    invalid = bom_df("mat-2").drop(columns=["custom_material_name"])
+    valid = bom_df("MAT-1")
+    invalid = bom_df("MAT-2").drop(columns=["custom_material_name"])
     dataframe = pd.concat([valid, invalid], ignore_index=True)
 
     project = project_package_from_tables(tables(dataframe), drop_invalid=True)
 
-    assert [b.material_id for b in project.bill_of_materials] == ["mat-1"]
+    assert [b.material_id for b in project.bill_of_materials] == ["MAT-1"]
 
 
 def test_dropped_line_is_reported_as_a_warning():
@@ -305,15 +307,14 @@ def test_dropped_line_is_reported_as_a_warning():
     assert findings[0].row == 2
 
 
-def test_a_line_dropped_without_a_material_id_names_no_material():
-    invalid = pd.DataFrame([{"material_id": None, "custom_material_name": "Concrete", "common_material_name": "4.2"}])
-    findings: list[OpenBDFValidationError] = []
+def test_an_empty_material_id_gets_a_mat_number_in_row_order():
+    dataframe = pd.concat([bom_df("MAT-7"), bom_df("guid-a"), bom_df("x"), bom_df("y")], ignore_index=True)
+    dataframe.loc[2, "material_id"] = None
+    dataframe.loc[3, "material_id"] = " "
 
-    bom_from_dataframe(invalid, findings=findings, drop_invalid=True)
+    project = project_package_from_tables(tables(dataframe), drop_invalid=True)
 
-    assert [str(finding) for finding in findings] == [
-        "W005: Row 1: line dropped: Field material_id is required and was not provided"
-    ]
+    assert [row.material_id for row in project.bill_of_materials] == ["MAT-7", "MAT-8", "MAT-9", "MAT-10"]
 
 
 def test_bom_from_dataframe_allows_missing_material_reference_service_life():
@@ -378,19 +379,19 @@ def test_a_missing_column_warns_when_no_column_or_several_columns_are_filled():
 
 
 def test_project_package_from_tables_links_wide_results_to_bom_by_material_id():
-    project = project_package_from_tables(tables(bom_df("mat-1"), results_wide=wide_df("mat-1")))
+    project = project_package_from_tables(tables(bom_df("MAT-1"), results_wide=wide_df("MAT-1")))
 
     bom_record = project.bill_of_materials[0]
     assert bom_record.lca_results_full_record is not None
-    assert bom_record.lca_results_full_record.material_id == "mat-1"
+    assert bom_record.lca_results_full_record.material_id == "MAT-1"
     assert bom_record.lca_results_full_record.building_bill_materials_slim_record is bom_record
 
 
 def test_project_package_from_tables_links_multiple_tall_results_to_bom_by_material_id():
-    project = project_package_from_tables(tables(bom_df("mat-1"), results_tall=tall_df("mat-1", "mat-1")))
+    project = project_package_from_tables(tables(bom_df("MAT-1"), results_tall=tall_df("MAT-1", "MAT-1")))
 
     bom_record = project.bill_of_materials[0]
-    assert [result.material_id for result in bom_record.lca_results_tall_full_records] == ["mat-1", "mat-1"]
+    assert [result.material_id for result in bom_record.lca_results_tall_full_records] == ["MAT-1", "MAT-1"]
     assert all(
         result.building_bill_materials_slim_record is bom_record for result in bom_record.lca_results_tall_full_records
     )
@@ -399,26 +400,253 @@ def test_project_package_from_tables_links_multiple_tall_results_to_bom_by_mater
 def test_project_package_from_tables_links_results_to_separate_bom_entries():
     project = project_package_from_tables(
         tables(
-            bom_df("mat-1", "mat-2"),
-            results_wide=wide_df("mat-2", "mat-1"),
-            results_tall=tall_df("mat-2", "mat-1"),
+            bom_df("MAT-1", "MAT-2"),
+            results_wide=wide_df("MAT-2", "MAT-1"),
+            results_tall=tall_df("MAT-2", "MAT-1"),
         )
     )
 
     by_material_id = {record.material_id: record for record in project.bill_of_materials}
-    assert by_material_id["mat-1"].lca_results_full_record is not None
-    assert by_material_id["mat-1"].lca_results_full_record.material_id == "mat-1"
-    assert by_material_id["mat-2"].lca_results_full_record is not None
-    assert by_material_id["mat-2"].lca_results_full_record.material_id == "mat-2"
-    assert [result.material_id for result in by_material_id["mat-1"].lca_results_tall_full_records] == ["mat-1"]
-    assert [result.material_id for result in by_material_id["mat-2"].lca_results_tall_full_records] == ["mat-2"]
+    assert by_material_id["MAT-1"].lca_results_full_record is not None
+    assert by_material_id["MAT-1"].lca_results_full_record.material_id == "MAT-1"
+    assert by_material_id["MAT-2"].lca_results_full_record is not None
+    assert by_material_id["MAT-2"].lca_results_full_record.material_id == "MAT-2"
+    assert [result.material_id for result in by_material_id["MAT-1"].lca_results_tall_full_records] == ["MAT-1"]
+    assert [result.material_id for result in by_material_id["MAT-2"].lca_results_tall_full_records] == ["MAT-2"]
+
+
+def element_bom_df() -> pd.DataFrame:
+    return pd.DataFrame([bom_row("mat-1", element_id="ELM-1"), bom_row("mat-2", element_id="ELM-1")])
+
+
+def tall_rows(*ids: tuple[str | None, str | None]) -> pd.DataFrame:
+    return pd.DataFrame([
+        required_horizontal_row(LCAResultsTallBase, element_id=element_id, material_id=material_id, gwp_total="1")
+        for element_id, material_id in ids
+    ])
+
+
+def test_a_tall_result_with_a_known_material_id_takes_the_element_id_of_its_bom_row():
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(element_bom_df(), results_tall=tall_rows((None, "mat-2"))), findings=findings
+    )
+
+    assert findings == []
+    assert [result.element_id for result in project.lca_results_tall] == ["ELM-1"]
+    assert project.bill_of_materials[1].lca_results_tall_full_records == project.lca_results_tall
+
+
+def test_a_tall_result_for_a_full_element_is_kept_without_a_bom_link():
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(element_bom_df(), results_tall=tall_rows(("ELM-1", None))), findings=findings
+    )
+
+    assert findings == []
+    assert [(result.element_id, result.material_id) for result in project.lca_results_tall] == [("ELM-1", None)]
+    assert all(row.lca_results_tall_full_records == [] for row in project.bill_of_materials)
+
+
+def test_a_result_without_any_id_is_dropped():
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(element_bom_df(), results_tall=tall_rows((None, None))), findings=findings
+    )
+
+    assert [str(finding) for finding in findings] == [
+        "E021: Row 1: the result has no element_id and no material_id; the row was discarded"
+    ]
+    assert findings[0].severity is Severity.REJECT
+    assert project.lca_results_tall == []
+
+
+@pytest.mark.parametrize(
+    ("model_cls", "sheet", "values"),
+    [
+        (LCAResultsWideFullBase, "results_wide", {"gwp_total_a1_a3": "1"}),
+        (LCAResultsTallBase, "results_tall", {"gwp_total": "1"}),
+    ],
+)
+def test_a_result_finding_names_the_sheet_row_after_a_blank_row(
+    model_cls: type[BaseModel], sheet: str, values: dict[str, str]
+):
+    good = required_horizontal_row(model_cls, element_id="ELM-1", material_id=None, **values)
+    without_id = required_horizontal_row(model_cls, element_id=None, material_id=None, **values)
+    results = pd.DataFrame([good, dict.fromkeys(good), without_id])
+    findings: list[OpenBDFValidationError] = []
+
+    project_package_from_tables(tables(element_bom_df(), **{sheet: results}), findings=findings)
+
+    assert [str(finding) for finding in findings] == [
+        "E021: Row 3: the result has no element_id and no material_id; the row was discarded"
+    ]
+    assert findings[0].row == 3
+
+
+def test_a_result_whose_element_id_differs_from_its_bom_row_rejects_the_file():
+    findings: list[OpenBDFValidationError] = []
+
+    project_package_from_tables(tables(element_bom_df(), results_tall=tall_rows(("ELM-2", "mat-1"))), findings=findings)
+
+    assert [str(finding) for finding in findings] == [
+        "E022: Row 1: element_id 'ELM-2' differs from 'ELM-1' of material_id 'mat-1' in the bill of materials",
+        "W013: No LCA result row has element_id 'ELM-1', used by 2 bill of materials rows",
+    ]
+
+
+def test_a_result_element_without_bom_rows_is_kept_and_a_bom_element_without_results_warns():
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(element_bom_df(), results_tall=tall_rows(("ELM-9", None))), findings=findings
+    )
+
+    assert [str(finding) for finding in findings] == [
+        "W013: No LCA result row has element_id 'ELM-1', used by 2 bill of materials rows"
+    ]
+    assert findings[0].severity is Severity.WARNING
+    assert findings[0].source == "Bill of Materials"
+    assert len(project.lca_results_tall) == 1
+
+
+def test_bom_elements_are_not_checked_without_results():
+    findings: list[OpenBDFValidationError] = []
+
+    project_package_from_tables(tables(element_bom_df()), findings=findings)
+
+    assert findings == []
+
+
+def test_an_empty_bom_element_id_is_filled_from_the_result_of_its_material():
+    bom = pd.DataFrame([bom_row("mat-1"), bom_row("mat-2")])
+
+    project = project_package_from_tables(tables(bom, results_tall=tall_rows(("guid-a", "mat-2"))))
+
+    assert [row.element_id for row in project.bill_of_materials] == [None, "ELM-1"]
+    assert [result.element_id for result in project.lca_results_tall] == ["ELM-1"]
+
+
+def test_a_result_row_without_any_value_is_skipped_silently():
+    findings: list[OpenBDFValidationError] = []
+    empty = pd.DataFrame([required_horizontal_row(LCAResultsTallBase, element_id="ELM-1")])
+
+    project = project_package_from_tables(tables(element_bom_df(), results_tall=empty), findings=findings)
+
+    assert findings == []
+    assert project.lca_results_tall == []
+
+
+def test_element_keys_become_elm_numbers_shared_by_all_sheets():
+    bom = pd.DataFrame([
+        bom_row("mat-1", element_id=" wall "),
+        bom_row("mat-2", element_id="ELM-4"),
+        bom_row("mat-3", element_id="Wall"),
+        bom_row("mat-4", element_id="wall"),
+    ])
+    wide = pd.DataFrame([
+        required_horizontal_row(LCAResultsWideFullBase, element_id=key, gwp_total_a1_a3="1")
+        for key in ("wall", "roof", "ELM-4", "Wall")
+    ])
+
+    project = project_package_from_tables(tables(bom, results_wide=wide))
+
+    assert [row.element_id for row in project.bill_of_materials] == ["ELM-5", "ELM-4", "ELM-6", "ELM-5"]
+    assert [result.element_id for result in project.lca_results_wide] == ["ELM-5", "ELM-7", "ELM-4", "ELM-6"]
+    assert [result.element_id for result in project.lca_results_tall] == ["ELM-5", "ELM-7", "ELM-4", "ELM-6"]
+
+
+def test_material_keys_become_mat_numbers_and_keep_the_result_link():
+    project = project_package_from_tables(
+        tables(bom_df("guid-a", "MAT-3", "guid-b"), results_wide=wide_df("guid-b", "guid-x"))
+    )
+
+    assert [row.material_id for row in project.bill_of_materials] == ["MAT-4", "MAT-3", "MAT-5"]
+    assert [result.material_id for result in project.lca_results_wide] == ["MAT-5", "MAT-6"]
+    assert project.bill_of_materials[2].lca_results_full_record is project.lca_results_wide[0]
+
+
+def test_project_package_from_tables_warns_about_an_unattached_tall_result():
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(bom_df("MAT-1"), results_tall=tall_df("MAT-1", "MAT-9")), findings=findings
+    )
+
+    assert [str(finding) for finding in findings] == ["W012: Row 2: no bill of materials row has material_id 'MAT-9'"]
+    assert findings[0].severity is Severity.WARNING
+    assert findings[0].source == "LCA Result (Tall)"
+    assert findings[0].row == 2
+    assert [result.material_id for result in project.bill_of_materials[0].lca_results_tall_full_records] == ["MAT-1"]
+    assert [result.material_id for result in project.lca_results_tall] == ["MAT-1", "MAT-9"]
+
+
+def test_project_package_from_tables_warns_about_an_unattached_wide_result():
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(bom_df("MAT-1"), results_wide=wide_df("MAT-1", "MAT-9")), findings=findings
+    )
+
+    assert [str(finding) for finding in findings] == ["W012: Row 2: no bill of materials row has material_id 'MAT-9'"]
+    assert findings[0].source == "LCA Result (Wide)"
+    assert [result.material_id for result in project.lca_results_wide] == ["MAT-1", "MAT-9"]
+
+
+def test_project_package_from_tables_discards_the_results_of_a_dropped_bom_line():
+    invalid = bom_df("MAT-2").drop(columns=["custom_material_name"])
+    bom = pd.concat([bom_df("MAT-1"), invalid], ignore_index=True)
+    findings: list[OpenBDFValidationError] = []
+
+    project = project_package_from_tables(
+        tables(
+            bom,
+            results_wide=wide_df("MAT-1", "MAT-2"),
+            project_material_database=project_material_database_df("Material MAT-1"),
+        ),
+        findings=findings,
+        drop_invalid=True,
+    )
+
+    assert (
+        "W012: Row 2: no bill of materials row has material_id 'MAT-2'; its line was dropped, so the result was discarded"
+        in [str(finding) for finding in findings]
+    )
+    assert [result.material_id for result in project.lca_results_wide] == ["MAT-1"]
+    assert {result.material_id for result in project.lca_results_tall} == {"MAT-1"}
+
+
+def test_an_element_wide_result_becomes_tall_rows_of_the_element():
+    wide = pd.DataFrame([
+        required_horizontal_row(LCAResultsWideFullBase, element_id="ELM-1", gwp_total_a1_a3="1", gwp_total_a4="2")
+    ])
+
+    project = project_package_from_tables(tables(element_bom_df(), results_wide=wide))
+
+    assert [(result.element_id, result.material_id) for result in project.lca_results_tall] == [
+        ("ELM-1", None),
+        ("ELM-1", None),
+    ]
+    assert all(row.lca_results_tall_full_records == [] for row in project.bill_of_materials)
+
+
+def test_results_without_identifier_columns_pair_with_the_bill_of_materials_by_position():
+    bom = bom_df("a", "b").drop(columns=["material_id"])
+    wide = wide_df("a", "b").drop(columns=["material_id"])
+
+    project = project_package_from_tables(tables(bom, results_wide=wide))
+
+    assert [row.lca_results_full_record.material_id for row in project.bill_of_materials] == ["MAT-1", "MAT-2"]
 
 
 def test_project_package_from_tables_allows_missing_result_tables():
-    project = project_package_from_tables(tables(bom_df("mat-1")))
+    project = project_package_from_tables(tables(bom_df("MAT-1")))
 
     bom_record = project.bill_of_materials[0]
-    assert bom_record.material_id == "mat-1"
+    assert bom_record.material_id == "MAT-1"
     assert bom_record.lca_results_full_record is None
     assert bom_record.lca_results_tall_full_records == []
 

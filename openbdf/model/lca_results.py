@@ -555,16 +555,35 @@ def _render_field(
     return "\n".join(lines)
 
 
+def _element_id_field() -> str:
+    return _render_field(
+        name="element_id",
+        type_="Optional[str]",
+        default="None",
+        requirements=Requirement.AUTOMATIC,
+        attribute_name="Element ID",
+        field_code="element_id",
+        description=(
+            "Identifier of the building element of the result. Any value that is not in the form ELM-n is "
+            "replaced: rows with the same value get the same ELM-n, also in the Bill of Materials. If empty, "
+            "filled from the Bill of Materials row with the same Material ID. Example: ELM-1."
+        ),
+        units=None,
+        max_length=200,
+    )
+
+
 def _material_id_field(tall: bool) -> str:
     return _render_field(
         name="material_id",
-        type_="str",
-        default=None,
-        requirements=Requirement.REQUIRED,
+        type_="Optional[str]",
+        default="None",
+        requirements=Requirement.OPTIONAL,
         attribute_name="Material ID",
         field_code="material_id",
         description=(
-            "The unique identifier for the material within the project context, referencing the Bill of Materials."
+            "The unique identifier for the material within the project context, referencing the Bill of Materials. "
+            "Empty when the result is given for a full element."
         ),
         units=None,
         # The target workbook leaves the wide cell empty.
@@ -788,6 +807,7 @@ _WIDE_IMPORTS = (
 def render_tall_module() -> str:
     """Render the source of the LCAResultsTallBase model module."""
     blocks: list[str] = [
+        _element_id_field(),
         _material_id_field(tall=True),
         _lca_stage_module_submodule_field(),
         _lca_stage_field(),
@@ -805,7 +825,7 @@ def render_tall_module() -> str:
 
 def render_wide_module() -> str:
     """Render the source of the LCAResultsWideFullBase model module."""
-    blocks: list[str] = [_material_id_field(tall=False)]
+    blocks: list[str] = [_element_id_field(), _material_id_field(tall=False)]
     for indicator in INDICATORS:
         stages = GWP_TOTAL_STAGES if indicator.code == "gwp_total" else STAGES
         for stage, suffix in stages:

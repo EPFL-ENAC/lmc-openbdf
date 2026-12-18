@@ -447,6 +447,7 @@ def test_open_command_opens_filled_generated_template_as_single_file(tmp_path: P
     bom.cell(row=9, column=bom_codes["material_id"], value="MAT-1")
     bom.cell(row=9, column=bom_codes["custom_material_name"], value="Concrete C30/37")
     bom.cell(row=9, column=bom_codes["material_reference_service_life"], value=50)
+    bom.cell(row=9, column=bom_codes["element_id"], value="ELM-1")
 
     project_material_database = workbook["Project Material Database"]
     fill_required_horizontal(project_material_database, ProjectMaterialDatabaseBase)
@@ -498,10 +499,18 @@ def test_open_command_opens_filled_generated_template_as_single_file(tmp_path: P
     assert out_bom.cell(row=9, column=out_bom_codes["custom_floor_level"]).style == "EditableValue"
     assert out_pmd.cell(row=9, column=out_pmd_codes["material_ref_id"]).style == "AutomaticValue"
 
+    assert out_bom_codes["element_id"] + 1 == out_bom_codes["bec_custom"]
+    assert out_wide_codes["element_id"] == 2
+    assert out_wide.cell(row=9, column=2).value == "ELM-1"
+
     roundtrip_path = tmp_path / "roundtrip.xlsx"
     result = runner.invoke(app, ["open", str(output_path), "-o", str(roundtrip_path)])
     assert result.exit_code == 0
     assert general_information_value(roundtrip_path, "record_type") == RecordType.REAL_BUILDING.display_name
+    roundtrip = load_workbook(roundtrip_path)
+    assert roundtrip["Bill of Materials"].cell(row=9, column=out_bom_codes["element_id"]).value == "ELM-1"
+    tall_rows = roundtrip["LCA Result (Tall)"].iter_rows(min_row=9, min_col=2, max_col=3, values_only=True)
+    assert {row for row in tall_rows if any(row)} == {("ELM-1", "MAT-1")}
 
 
 def test_open_command_generates_a_missing_project_material_database_sheet_with_a_warning(tmp_path: Path):

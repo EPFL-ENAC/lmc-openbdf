@@ -114,8 +114,8 @@ def test_openbdf_template_requirements_and_reference_layout(tmp_path):
     first_field_requirements = {
         "Bill of Materials": "Automatic",
         "Project Material Database": "Automatic",
-        "LCA Result (Wide)": "Required",
-        "LCA Result (Tall)": "Required",
+        "LCA Result (Wide)": "Automatic",
+        "LCA Result (Tall)": "Automatic",
     }
     reference_labels = {
         "Bill of Materials": "Reference",
@@ -154,9 +154,11 @@ def test_openbdf_template_requirements_and_reference_layout(tmp_path):
             assert sheet.cell(row=3, column=cell.column).style == expected
             expected = cell.value if cell.value in MARKED_REQUIREMENTS else "Metadata"
             assert sheet.cell(row=8, column=cell.column).style == expected
-        assert sheet.cell(row=2, column=2).value == (
-            "material_ref_id" if sheet_name == "Project Material Database" else "material_id"
-        )
+        assert sheet.cell(row=2, column=2).value == {
+            "Project Material Database": "material_ref_id",
+            "LCA Result (Wide)": "element_id",
+            "LCA Result (Tall)": "element_id",
+        }.get(sheet_name, "material_id")
         assert sheet.cell(row=7, column=2).value == first_field_requirements[sheet_name]
 
     type_definitions = workbook["TypeDefinitions"]

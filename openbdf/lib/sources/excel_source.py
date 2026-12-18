@@ -4,7 +4,7 @@ from collections import defaultdict
 from contextlib import ExitStack
 from io import BytesIO
 from pathlib import Path
-from typing import BinaryIO, Collection, Sequence
+from typing import BinaryIO, Collection, Mapping, Sequence
 
 import pandas as pd
 
@@ -22,7 +22,7 @@ def workbook_label(workbook: WorkbookInput, position: int) -> str:
     return name if isinstance(name, str) else f"<workbook {position}>"
 
 
-def format_duplicates(duplicates: dict[str, list[WorkbookInput]]) -> str:
+def format_duplicates(duplicates: Mapping[str, Sequence[WorkbookInput]]) -> str:
     lines = []
     for sheet_name, workbooks in sorted(duplicates.items()):
         labels = [workbook_label(workbook, position) for position, workbook in enumerate(workbooks)]
@@ -33,7 +33,7 @@ def format_duplicates(duplicates: dict[str, list[WorkbookInput]]) -> str:
 class DuplicateSheetNamesError(ValueError):
     """Raised when multiple input files contain the same sheet name."""
 
-    def __init__(self, duplicates: dict[str, list[WorkbookInput]]):
+    def __init__(self, duplicates: Mapping[str, Sequence[WorkbookInput]]):
         self.duplicates = duplicates
         super().__init__(f"Duplicate sheet names found across input files: {format_duplicates(duplicates)}")
 

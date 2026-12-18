@@ -343,9 +343,7 @@ def save_openbdf_to_xlsx(
         )
         wide_to_xlsx(
             writer,
-            [record.lca_results_full_record for record in project.bill_of_materials if record.lca_results_full_record]
-            if project
-            else None,
+            project.lca_results_wide if project else None,
             LCAResultsWideFullBase,
             results_wide_sheet_name,
             enum_registry,
@@ -353,14 +351,7 @@ def save_openbdf_to_xlsx(
         )
         wide_to_xlsx(
             writer,
-            [
-                item
-                for record in project.bill_of_materials
-                if record.lca_results_tall_full_records
-                for item in record.lca_results_tall_full_records
-            ]
-            if project
-            else None,
+            project.lca_results_tall if project else None,
             LCAResultsTallBase,
             results_tall_sheet_name,
             enum_registry,

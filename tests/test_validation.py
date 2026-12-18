@@ -66,24 +66,26 @@ def bom_frame(**overrides: Any) -> pd.DataFrame:
 
 def test_a_missing_required_value_is_a_missing_required_field_finding():
     dataframe = bom_frame()
-    dataframe.loc[0, "material_id"] = None
+    dataframe.loc[0, "custom_material_name"] = None
 
     findings: list[Any] = []
     bom_from_dataframe(dataframe, findings=findings)
 
-    assert [str(finding) for finding in findings] == ["E001: Field material_id is required and was not provided"]
+    assert [str(finding) for finding in findings] == [
+        "E001: Field custom_material_name is required and was not provided"
+    ]
     assert findings[0].row == 1
 
 
 def test_a_dropped_line_is_reported_with_its_excel_row():
     dataframe = pd.concat([bom_frame(), bom_frame()], ignore_index=True)
-    dataframe.loc[0, "material_id"] = None
+    dataframe.loc[0, "custom_material_name"] = None
     findings: list[Any] = []
 
     bom_from_dataframe(dataframe, findings=findings, drop_invalid=True)
 
     assert [str(finding) for finding in findings] == [
-        "W005: Row 1: line dropped: Field material_id is required and was not provided"
+        "W005: Row 1: line dropped (material_id 'value'): Field custom_material_name is required and was not provided"
     ]
     assert findings[0].row == 1
 
@@ -156,6 +158,13 @@ def test_two_rows_with_different_material_ids_are_a_misalignment_finding():
     assert findings[0].row == 11
 
 
+def test_a_wide_sheet_with_element_ids_is_not_compared_by_position():
+    bill_of_materials = pd.DataFrame({"material_id": ["MAT-1", "MAT-2"]}, index=[9, 10])
+    results_wide = pd.DataFrame({"element_id": ["ELM-1"], "material_id": [None]}, index=[9])
+
+    assert check_result_row_alignment(bill_of_materials, results_wide) == []
+
+
 def test_a_row_without_a_mass_warns_and_a_blank_row_is_ignored():
     bill_of_materials = pd.DataFrame(
         {"material_id": ["MAT-1", None], "material_weight_kg": [None, None]},
@@ -209,7 +218,7 @@ def test_a_missing_study_period_beyond_a_declared_stage_b_rejects_the_project():
 
 def test_a_result_in_a_b_module_requires_a_study_period():
     wide = LCAResultsWideFullBase(material_id="MAT-1", gwp_total_b1=Decimal("1"))
-    material = SimpleNamespace(material_id="MAT-1", lca_results_full_record=wide)
+    material = SimpleNamespace(material_id="MAT-1", lca_results_full_record=wide, lca_results_tall_full_records=[])
     project = general_info(bill_of_materials=[material])
 
     findings = check_general_information(project)

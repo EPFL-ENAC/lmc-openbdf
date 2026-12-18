@@ -1,7 +1,8 @@
-"""Derive the harmonised storey and element classification fields of every bill of materials row."""
+"""Derive the element ids, and the harmonised storey and element classification fields of every bill of materials row."""
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from openbdf.lib.converters.translators import (
@@ -22,6 +23,31 @@ ABOVE_BELOW_CATEGORY = AboveBelowGround.__name__
 
 # The @INT rule is the parser's own way to take the number out of a label such as 'OG 2'.
 INT_RULE = PreprocessRule.fromString("@INT")
+
+
+def fill_ids(project: ProjectRecord, field_name: str, prefix: str) -> None:
+    """
+    Replace every value of field_name that is not in the form <prefix>-n with a <prefix>-n, the same
+    for the same key in all sheets. Keys compare after trimming, with case. New numbers follow the
+    highest <prefix>-n given, in the order of first appearance: bill of materials, wide results, tall results.
+    """
+    pattern = re.compile(rf"{prefix}-([0-9]+)")
+    records = [
+        record
+        for sheet in ("bill_of_materials", "lca_results_wide", "lca_results_tall")
+        for record in getattr(project, sheet, None) or []
+    ]
+    keys = [value.strip() if (value := getattr(record, field_name)) else None for record in records]
+    highest = max((int(match.group(1)) for key in keys if key and (match := pattern.fullmatch(key))), default=0)
+    new_ids: dict[str, str] = {}
+    for record, key in zip(records, keys):
+        if not key:
+            setattr(record, field_name, None)
+            continue
+        if pattern.fullmatch(key) is None and key not in new_ids:
+            highest += 1
+            new_ids[key] = f"{prefix}-{highest}"
+        setattr(record, field_name, new_ids.get(key, key))
 
 
 def fill_bill_of_materials_elements(
